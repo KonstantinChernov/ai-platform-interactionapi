@@ -6,10 +6,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import api_router
 from app.api.errors import register_exception_handlers
+from app.api.router import api_router
 from app.config import settings
-from app.infra.db import engine
+from app.infra.db.session import engine
 from app.schemas.common import ErrorResponse
 
 
