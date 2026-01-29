@@ -1,0 +1,7 @@
+- Open and execute task: 
+- Work strictly according to Core Rules.
+- Create a dedicated branch for this task.
+- Save the execution plan to .cursor/plans/ BEFORE implementation.
+- Complete the task fully, including verification.
+- Push the branch and create a Merge Request
+- Create gitlab merge request according docs/mr/format.md rules

@@ -1,0 +1,11 @@
+---
+description: "Testing rules: no feature without tests, keep tests fast and focused."
+alwaysApply: true
+---
+
+# Testing Rules (always apply)
+
+- Any new behavior must include tests (unit or integration, depending on layer).
+- Prefer testing service layer business rules over HTTP-level tests unless endpoint wiring is the change.
+- Keep tests deterministic; avoid real network calls.
+- If adding a migration or repo logic, add at least one integration test covering it.

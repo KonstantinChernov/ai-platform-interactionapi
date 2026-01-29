@@ -1,0 +1,15 @@
+---
+description: "Architecture boundaries: API layer, service layer, infra/db separation, imports discipline."
+alwaysApply: false
+---
+
+# Architecture Boundaries
+
+- API layer (app/api) should only:
+  - validate/serialize DTOs
+  - call service layer
+  - translate domain errors to HTTP errors
+- Service layer (app/services) contains business use-cases and orchestrates repos/transactions.
+- Infra/DB (app/infra/db) contains SQLAlchemy models, repositories, session/engine setup.
+- Avoid importing infra/db from domain directly.
+- When unsure, follow the existing package layout and keep dependencies one-directional.

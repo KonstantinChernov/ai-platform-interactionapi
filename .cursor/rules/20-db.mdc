@@ -1,0 +1,17 @@
+---
+description: "DB rules: SQLAlchemy 2.x style, migrations discipline, transaction boundaries."
+alwaysApply: false
+globs:
+  - "alembic/**"
+  - "app/infra/db/**"
+---
+
+# DB Rules (SQLAlchemy + Alembic)
+
+- Use SQLAlchemy 2.x style mappings (Mapped[], mapped_column) and explicit relationships.
+- Keep one transaction per request/use-case (session scoped); commits happen in service/unit-of-work boundary.
+- Alembic:
+  - every schema change must have a migration
+  - write meaningful revision message
+  - include downgrade logic unless explicitly impossible; document exceptions
+- Never mix Pydantic/DTO models with ORM models.

@@ -1,0 +1,70 @@
+---
+description: "Core engineering rules for this repo (planning, verification, no guessing, disciplined workflow)."
+alwaysApply: true
+---
+
+# Core Rules (always apply)
+
+## Planning (mandatory)
+- Start every task with a short plan:
+  - scope & assumptions
+  - files to change
+  - commands to run (lint/typecheck/tests/migrations/CI checks)
+  - risks/rollback notes
+- Before planning DB work, consult:
+  - docs/architecture/data-model.md
+  - docs/adr/0002-db-canonical-and-extensions.md
+- During planning phase, SAVE the final plan to `.cursor/plans/<num>-<short-task-slug>.md`.
+  - The plan file MUST exist before any code changes.
+  - If you cannot create files automatically, instruct the user exactly what to paste/save and where.
+
+## No guessing
+- Do not invent dependencies, endpoints, tables, or fields.
+- If something is unknown, search the repo first and cite the file/path you used.
+
+## Implementation discipline
+- Prefer minimal diffs and follow existing patterns.
+- Use TDD: write or update tests first, then implement.
+- After implementation, evaluate test coverage impact:
+  - run `pytest --cov` (or project equivalent) and report coverage delta or current %.
+  - if coverage tooling is missing, propose minimal setup (pytest-cov) but do not add it unless asked.
+
+## API/DB contract discipline
+- If a change impacts API contract or DB schema:
+  - update OpenAPI and/or Alembic migration accordingly
+  - include upgrade and downgrade paths for migrations (unless impossible; then explain)
+
+## Verification (mandatory)
+- After changes, run the project's verification commands and report results.
+- Mandatory local checks (unless the project explicitly does not have them; then explain):
+  - `ruff check .` (or project lint equivalent)
+  - `mypy .` (or `mypy <app_package>` per repo convention)
+  - `pytest` (or project test equivalent)
+  - if DB migrations changed: `alembic upgrade head` (and downgrade check when feasible)
+- Never claim tests/lint/typecheck passed unless you actually ran them or the user ran them and shared output.
+
+## CI / Build status (mandatory)
+- After pushing the branch, check CI pipeline/build status for the branch or the MR and report it.
+- Preferred method (GitLab):
+  - Use `glab` to check pipeline/MR status (examples):
+    - `glab mr view <MR_IID> --web` (for quick access) OR `glab mr view <MR_IID>` (text)
+    - `glab pipeline list` / `glab ci status` if available in this glab version/setup
+- If CI status cannot be checked due to missing permissions/tooling:
+  - explicitly say so
+  - provide steps/commands for the user to check CI in GitLab UI
+  - do NOT assert “build is green” without evidence
+
+## Git workflow (branch → commit → push → MR)
+- For each task, work on a dedicated branch:
+  - branch name: `feat/<short-task-slug>` or `fix/<short-task-slug>`
+- Commit in small logical steps with meaningful messages.
+- Push the branch and open a Merge Request (GitLab) / Pull Request (GitHub) to `master/main`.
+- MR/PR description MUST include:
+  - link/name of the plan file in `.cursor/plans/`
+  - verification commands run + results (including mypy)
+  - migration notes (if any)
+  - CI status (pipeline link or summary)
+
+## Session discipline
+- After finishing a task, explicitly instruct the user to start a new chat session for the next task.
+- Do not start the next task in the same session unless the user explicitly asks.
