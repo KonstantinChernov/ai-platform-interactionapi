@@ -21,7 +21,7 @@ stages:
 # Templates
 # ------------------------------------------------------------------------------
 .python-base:
-  image: ${CI_REGISTRY}/aiops/imagelib/python:3.12-slim
+  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/python:3.12-slim
   before_script:
     - pip install --quiet poetry==2.2.1
     - poetry install --no-interaction --no-ansi --with dev
