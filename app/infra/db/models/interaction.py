@@ -1,0 +1,120 @@
+"""Interaction model."""
+
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
+
+from sqlalchemy import Boolean, Enum, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.infra.db.base import Base
+from app.infra.db.models.enums import CrmType, DialogType, EntityType, SourceType
+
+if TYPE_CHECKING:
+    from app.infra.db.models.channel import Channel
+    from app.infra.db.models.deltam_meta import DeltamMeta
+    from app.infra.db.models.genesys_meta import GenesysMeta
+    from app.infra.db.models.llm_meta import LlmMeta
+    from app.infra.db.models.message import Message
+    from app.infra.db.models.project import Project
+    from app.infra.db.models.quality_control import InteractionQualityControl
+    from app.infra.db.models.rasa_meta import RasaMeta
+
+
+class Interaction(Base):
+    """Interaction entity representing a conversation/call session."""
+
+    __tablename__ = "interaction"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, server_default=func.uuid_generate_v4())
+
+    # Type fields
+    type: Mapped[EntityType] = mapped_column(Enum(EntityType, name="entity_type"), nullable=False)
+    source: Mapped[SourceType] = mapped_column(Enum(SourceType, name="source_type"), nullable=False)
+    dialog_type: Mapped[DialogType | None] = mapped_column(Enum(DialogType, name="dialog_type"))
+    crm_type: Mapped[CrmType | None] = mapped_column(Enum(CrmType, name="crm_type"))
+
+    # Foreign keys
+    project_id: Mapped[UUID] = mapped_column(ForeignKey("project.id"), nullable=False)
+    channel_id: Mapped[UUID | None] = mapped_column(ForeignKey("channel.id"))
+
+    # AIPH identifiers
+    aiph_call_id: Mapped[str | None] = mapped_column(String(255))
+    aiph_rps_id: Mapped[str | None] = mapped_column(String(255))
+    aiph_rasa_id: Mapped[str | None] = mapped_column(String(255))
+    aiph_scenario_path: Mapped[str | None] = mapped_column(String(500))
+    aiph_channel: Mapped[str | None] = mapped_column(String(255))
+
+    # Status and metadata
+    status: Mapped[str | None] = mapped_column(String(50))
+    meta_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    metric_steps: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    events: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+    # Timing
+    start_time: Mapped[datetime | None] = mapped_column()
+    end_time: Mapped[datetime | None] = mapped_column()
+
+    # Call details
+    audio_url: Mapped[str | None] = mapped_column(String(500))
+    hangup_reason: Mapped[str | None] = mapped_column(String(100))
+    result_call: Mapped[str | None] = mapped_column(Text)
+    duration: Mapped[int | None] = mapped_column(Integer)
+
+    # Contact info
+    phone_number: Mapped[str | None] = mapped_column(String(50))
+    payload_name: Mapped[str | None] = mapped_column(String(255))
+
+    # Flags
+    is_interrupted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_fallback: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_empty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_problem: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    # Error info
+    error_type: Mapped[str | None] = mapped_column(String(100))
+    error_message: Mapped[str | None] = mapped_column(String(500))
+
+    # Timestamps
+    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())
+
+    # Feedback fields
+    rating: Mapped[str | None] = mapped_column(String(10))
+    feedback: Mapped[str | None] = mapped_column(Text)
+    feedback_created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+    feedback_updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+
+    # Relationships
+    project: Mapped["Project"] = relationship("Project", back_populates="interactions")
+    channel: Mapped["Channel | None"] = relationship("Channel", back_populates="interactions")
+    messages: Mapped[list["Message"]] = relationship("Message", back_populates="interaction")
+    quality_control: Mapped["InteractionQualityControl | None"] = relationship(
+        "InteractionQualityControl", back_populates="interaction", uselist=False
+    )
+    deltam_meta: Mapped["DeltamMeta | None"] = relationship("DeltamMeta", back_populates="interaction", uselist=False)
+    genesys_meta: Mapped["GenesysMeta | None"] = relationship(
+        "GenesysMeta", back_populates="interaction", uselist=False
+    )
+    llm_meta: Mapped["LlmMeta | None"] = relationship("LlmMeta", back_populates="interaction", uselist=False)
+    rasa_meta: Mapped["RasaMeta | None"] = relationship("RasaMeta", back_populates="interaction", uselist=False)
+
+    __table_args__ = (
+        Index("ix_interaction_project_id", "project_id"),
+        Index("ix_interaction_start_time", "start_time"),
+        Index("ix_interaction_project_start", "project_id", "start_time"),
+        Index("ix_interaction_project_status_start", "project_id", "status", "start_time"),
+        Index("ix_interaction_project_phone_start", "project_id", "phone_number", "start_time"),
+        Index("ix_interaction_project_channel_start", "project_id", "channel_id", "start_time"),
+        Index("ix_interaction_type", "type"),
+        Index("ix_interaction_source", "source"),
+        Index("ix_interaction_status", "status"),
+        Index("ix_interaction_aiph_call_id", "aiph_call_id"),
+        Index("ix_interaction_aiph_rps_id", "aiph_rps_id"),
+        Index("ix_interaction_aiph_rasa_id", "aiph_rasa_id"),
+        Index("ix_interaction_duration", "duration"),
+        Index("ix_interaction_hangup_reason", "hangup_reason"),
+        Index("ix_interaction_phone_number", "phone_number"),
+    )
