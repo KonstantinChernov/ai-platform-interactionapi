@@ -15,7 +15,7 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
     Uses HTTPX's ASGITransport to test FastAPI app without network calls.
     """
     async with AsyncClient(
-        transport=ASGITransport(app=app),  # type: ignore[arg-type]
+        transport=ASGITransport(app=app),
         base_url="http://test",
     ) as ac:
         yield ac
