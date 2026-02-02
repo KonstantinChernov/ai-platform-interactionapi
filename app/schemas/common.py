@@ -1,8 +1,10 @@
 """Common schemas shared across the API."""
 
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field
+
+T = TypeVar("T")
 
 
 class ErrorDetail(BaseModel):
@@ -25,3 +27,19 @@ class HealthCheckResponse(BaseModel):
     status: str = Field(..., description="Service status", examples=["ok"])
     version: str = Field(..., description="Service version", examples=["0.1.0"])
     service: str = Field(..., description="Service name", examples=["ai-platform-interactionapi"])
+
+
+class PaginationParams(BaseModel):
+    """Pagination query parameters."""
+
+    offset: int = Field(default=0, ge=0, description="Number of items to skip")
+    limit: int = Field(default=20, ge=1, le=100, description="Maximum number of items to return")
+
+
+class PaginatedResponse(BaseModel, Generic[T]):
+    """Generic paginated response wrapper."""
+
+    items: list[T]
+    total: int = Field(..., description="Total number of items", ge=0)
+    offset: int = Field(..., description="Current offset", ge=0)
+    limit: int = Field(..., description="Current limit", ge=1)

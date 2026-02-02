@@ -1,0 +1,49 @@
+"""Project schemas for API request/response."""
+
+from datetime import datetime
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+
+class ProjectBase(BaseModel):
+    """Base schema with common project fields."""
+
+    name: str = Field(..., min_length=1, max_length=255, description="Project name", examples=["My Project"])
+    description: str | None = Field(default=None, description="Project description", examples=["A sample project"])
+    archived: bool = Field(default=False, description="Whether the project is archived")
+    parent_id: UUID | None = Field(default=None, description="Parent project ID for hierarchy")
+
+
+class ProjectCreate(ProjectBase):
+    """Schema for creating a new project."""
+
+    pass
+
+
+class ProjectUpdate(BaseModel):
+    """Schema for updating an existing project. All fields optional."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255, description="Project name")
+    description: str | None = Field(default=None, description="Project description")
+    archived: bool | None = Field(default=None, description="Whether the project is archived")
+    parent_id: UUID | None = Field(default=None, description="Parent project ID for hierarchy")
+
+
+class ProjectResponse(ProjectBase):
+    """Schema for project response."""
+
+    id: UUID = Field(..., description="Project unique identifier")
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class ProjectListResponse(BaseModel):
+    """Paginated list of projects."""
+
+    items: list[ProjectResponse]
+    total: int = Field(..., description="Total number of projects", ge=0)
+    offset: int = Field(..., description="Current offset", ge=0)
+    limit: int = Field(..., description="Current limit", ge=1)
