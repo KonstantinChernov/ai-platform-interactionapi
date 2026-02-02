@@ -54,7 +54,7 @@ async def test_client(mock_db_session: MagicMock) -> AsyncGenerator[AsyncClient,
     """Create test client with mocked DB session."""
 
     async def override_get_db_session() -> AsyncGenerator[AsyncSession, None]:
-        yield mock_db_session  # type: ignore[misc]
+        yield mock_db_session
 
     app.dependency_overrides[get_db_session] = override_get_db_session
     async with AsyncClient(
