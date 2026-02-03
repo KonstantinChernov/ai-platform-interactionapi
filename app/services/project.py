@@ -1,0 +1,78 @@
+"""Project service layer for business logic."""
+
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.infra.db.repositories.project import ProjectRepository
+from app.schemas.project import ProjectCreate, ProjectListResponse, ProjectResponse, ProjectUpdate
+
+
+class ProjectNotFoundError(Exception):
+    """Raised when project is not found."""
+
+    def __init__(self, project_id: UUID) -> None:
+        self.project_id = project_id
+        super().__init__(f"Project with id {project_id} not found")
+
+
+class ProjectService:
+    """Service layer for project operations."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self._repo = ProjectRepository(session)
+
+    async def get_project(self, project_id: UUID) -> ProjectResponse:
+        """Get a project by ID."""
+        project = await self._repo.get_by_id(project_id)
+        if project is None:
+            raise ProjectNotFoundError(project_id)
+        return ProjectResponse.model_validate(project)
+
+    async def list_projects(self, offset: int = 0, limit: int = 20) -> ProjectListResponse:
+        """Get paginated list of projects."""
+        projects = await self._repo.get_list(offset=offset, limit=limit)
+        total = await self._repo.get_total_count()
+        return ProjectListResponse(
+            items=[ProjectResponse.model_validate(p) for p in projects],
+            total=total,
+            offset=offset,
+            limit=limit,
+        )
+
+    async def create_project(self, data: ProjectCreate) -> ProjectResponse:
+        """Create a new project."""
+        from app.infra.db.models.project import Project
+
+        project: Project = Project(
+            name=data.name,
+            description=data.description,
+            archived=data.archived,
+            parent_id=data.parent_id,
+        )
+        project = await self._repo.create(project)
+        await self._session.commit()
+        return ProjectResponse.model_validate(project)
+
+    async def update_project(self, project_id: UUID, data: ProjectUpdate) -> ProjectResponse:
+        """Update an existing project."""
+        project = await self._repo.get_by_id(project_id)
+        if project is None:
+            raise ProjectNotFoundError(project_id)
+
+        update_data = data.model_dump(exclude_unset=True)
+        for field, value in update_data.items():
+            setattr(project, field, value)
+
+        project = await self._repo.update(project)
+        await self._session.commit()
+        return ProjectResponse.model_validate(project)
+
+    async def delete_project(self, project_id: UUID) -> None:
+        """Delete a project."""
+        project = await self._repo.get_by_id(project_id)
+        if project is None:
+            raise ProjectNotFoundError(project_id)
+        await self._repo.delete(project)
+        await self._session.commit()
