@@ -1,0 +1,228 @@
+"""Interaction schemas for API request/response."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.infra.db.models.enums import EntityType, SourceType, SpeakerRole
+
+
+class InteractionFilterParams(BaseModel):
+    """Filter parameters for interaction queries."""
+
+    project_id: UUID | None = Field(default=None, description="Filter by project ID")
+    channel_id: UUID | None = Field(default=None, description="Filter by channel ID")
+    start_date: datetime | None = Field(default=None, description="Filter by start_time >= start_date")
+    end_date: datetime | None = Field(default=None, description="Filter by start_time <= end_date")
+    phone_number: str | None = Field(default=None, max_length=50, description="Filter by phone number (exact match)")
+    status: str | None = Field(default=None, max_length=50, description="Filter by status")
+    source: SourceType | None = Field(default=None, description="Filter by source (ROBOT/OPERATOR)")
+    result_call: str | None = Field(default=None, description="Filter by result_call (partial match)")
+
+
+class RasaInteractionFilterParams(InteractionFilterParams):
+    """Filter parameters for RASA interaction queries."""
+
+    pass
+
+
+class LlmInteractionFilterParams(InteractionFilterParams):
+    """Filter parameters for LLM interaction queries."""
+
+    is_autoban: bool | None = Field(default=None, description="Filter by autoban flag")
+    is_autocensor: bool | None = Field(default=None, description="Filter by autocensor flag")
+
+
+class InteractionShortResponse(BaseModel):
+    """Short interaction response for list endpoints."""
+
+    id: UUID = Field(..., description="Interaction unique identifier")
+    type: EntityType = Field(..., description="Entity type (VOICE/CHAT)")
+    source: SourceType = Field(..., description="Source type (ROBOT/OPERATOR)")
+    status: str | None = Field(default=None, description="Interaction status")
+    start_time: datetime | None = Field(default=None, description="Start time")
+    end_time: datetime | None = Field(default=None, description="End time")
+    duration: int | None = Field(default=None, description="Duration in seconds")
+    phone_number: str | None = Field(default=None, description="Phone number")
+    result_call: str | None = Field(default=None, description="Call result")
+    project_id: UUID = Field(..., description="Project ID")
+    channel_id: UUID | None = Field(default=None, description="Channel ID")
+    created_at: datetime = Field(..., description="Creation timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class InteractionListResponse(BaseModel):
+    """Paginated list of interactions."""
+
+    items: list[InteractionShortResponse]
+    total: int = Field(..., description="Total number of interactions", ge=0)
+    offset: int = Field(..., description="Current offset", ge=0)
+    limit: int = Field(..., description="Current limit", ge=1)
+
+
+class MessageResponse(BaseModel):
+    """Message response schema."""
+
+    id: int = Field(..., description="Message unique identifier")
+    message_time: datetime = Field(..., description="Message timestamp")
+    role: SpeakerRole | None = Field(default=None, description="Speaker role")
+    content: str | None = Field(default=None, description="Message content")
+    meta_data: dict[str, Any] | None = Field(default=None, description="Message metadata")
+    feedback: str | None = Field(default=None, description="Message feedback")
+    rating: str | None = Field(default=None, description="Message rating")
+
+    model_config = {"from_attributes": True}
+
+
+class QualityControlResponse(BaseModel):
+    """Quality control response schema."""
+
+    id: int = Field(..., description="Quality control unique identifier")
+    reviewer_id: UUID | None = Field(default=None, description="Reviewer ID")
+
+    asr_score: float | None = Field(default=None, description="ASR score")
+    asr_comment: str | None = Field(default=None, description="ASR comment")
+    asr_select: float | None = Field(default=None, description="ASR select")
+
+    tts_score: float | None = Field(default=None, description="TTS score")
+    tts_comment: str | None = Field(default=None, description="TTS comment")
+    tts_select: float | None = Field(default=None, description="TTS select")
+    tts_error_type: str | None = Field(default=None, description="TTS error type")
+    tts_error_comment: str | None = Field(default=None, description="TTS error comment")
+    tts_variable_handling: bool = Field(..., description="TTS variable handling flag")
+    missing_tts_variables: dict[str, Any] | None = Field(default=None, description="Missing TTS variables")
+
+    script_score: float | None = Field(default=None, description="Script score")
+    script_comment: str | None = Field(default=None, description="Script comment")
+    script_select: float | None = Field(default=None, description="Script select")
+    script_error_type: str | None = Field(default=None, description="Script error type")
+    script_error_comment: str | None = Field(default=None, description="Script error comment")
+    scenario_issue: bool | None = Field(default=None, description="Scenario issue flag")
+    scenario_issue_details: str | None = Field(default=None, description="Scenario issue details")
+
+    ai_score: float | None = Field(default=None, description="AI score")
+    ai_reasoning: str | None = Field(default=None, description="AI reasoning")
+
+    call_result_correct: bool = Field(..., description="Call result correct flag")
+    is_missing_greeting_farewell: bool = Field(..., description="Missing greeting/farewell flag")
+    manual_comments: str | None = Field(default=None, description="Manual comments")
+
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class RasaMetaResponse(BaseModel):
+    """RASA meta response schema."""
+
+    id: int = Field(..., description="RASA meta unique identifier")
+    rasa_steps: dict[str, Any] | None = Field(default=None, description="RASA steps data")
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class LlmMetaResponse(BaseModel):
+    """LLM meta response schema."""
+
+    id: int = Field(..., description="LLM meta unique identifier")
+    is_autoban: bool = Field(..., description="Autoban flag")
+    is_autocensor: bool = Field(..., description="Autocensor flag")
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class ProjectShortResponse(BaseModel):
+    """Short project response for nested data."""
+
+    id: UUID = Field(..., description="Project unique identifier")
+    name: str = Field(..., description="Project name")
+
+    model_config = {"from_attributes": True}
+
+
+class ChannelShortResponse(BaseModel):
+    """Short channel response for nested data."""
+
+    id: UUID = Field(..., description="Channel unique identifier")
+    name: str = Field(..., description="Channel name")
+
+    model_config = {"from_attributes": True}
+
+
+class InteractionBaseDetailResponse(BaseModel):
+    """Base detail response with all interaction fields."""
+
+    id: UUID = Field(..., description="Interaction unique identifier")
+    type: EntityType = Field(..., description="Entity type (VOICE/CHAT)")
+    source: SourceType = Field(..., description="Source type (ROBOT/OPERATOR)")
+    dialog_type: str | None = Field(default=None, description="Dialog type")
+    crm_type: str | None = Field(default=None, description="CRM type")
+
+    project_id: UUID = Field(..., description="Project ID")
+    channel_id: UUID | None = Field(default=None, description="Channel ID")
+
+    aiph_call_id: str | None = Field(default=None, description="AIPH call ID")
+    aiph_rps_id: str | None = Field(default=None, description="AIPH RPS ID")
+    aiph_rasa_id: str | None = Field(default=None, description="AIPH RASA ID")
+    aiph_scenario_path: str | None = Field(default=None, description="AIPH scenario path")
+    aiph_channel: str | None = Field(default=None, description="AIPH channel")
+
+    status: str | None = Field(default=None, description="Interaction status")
+    meta_data: dict[str, Any] | None = Field(default=None, description="Metadata")
+    metric_steps: dict[str, Any] | None = Field(default=None, description="Metric steps")
+    events: dict[str, Any] | None = Field(default=None, description="Events")
+
+    start_time: datetime | None = Field(default=None, description="Start time")
+    end_time: datetime | None = Field(default=None, description="End time")
+
+    audio_url: str | None = Field(default=None, description="Audio URL")
+    hangup_reason: str | None = Field(default=None, description="Hangup reason")
+    result_call: str | None = Field(default=None, description="Call result")
+    duration: int | None = Field(default=None, description="Duration in seconds")
+
+    phone_number: str | None = Field(default=None, description="Phone number")
+    payload_name: str | None = Field(default=None, description="Payload name")
+
+    is_interrupted: bool = Field(..., description="Interrupted flag")
+    is_fallback: bool = Field(..., description="Fallback flag")
+    is_empty: bool = Field(..., description="Empty flag")
+    is_problem: bool = Field(..., description="Problem flag")
+    is_error: bool = Field(..., description="Error flag")
+
+    error_type: str | None = Field(default=None, description="Error type")
+    error_message: str | None = Field(default=None, description="Error message")
+
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    rating: str | None = Field(default=None, description="Rating")
+    feedback: str | None = Field(default=None, description="Feedback")
+    feedback_created_at: datetime = Field(..., description="Feedback creation timestamp")
+    feedback_updated_at: datetime = Field(..., description="Feedback update timestamp")
+
+    messages: list[MessageResponse] = Field(default_factory=list, description="Interaction messages")
+    quality_control: QualityControlResponse | None = Field(default=None, description="Quality control data")
+    project: ProjectShortResponse = Field(..., description="Project data")
+    channel: ChannelShortResponse | None = Field(default=None, description="Channel data")
+
+    model_config = {"from_attributes": True}
+
+
+class RasaInteractionDetailResponse(InteractionBaseDetailResponse):
+    """Full RASA interaction detail response."""
+
+    rasa_meta: RasaMetaResponse | None = Field(default=None, description="RASA metadata")
+
+
+class LlmInteractionDetailResponse(InteractionBaseDetailResponse):
+    """Full LLM interaction detail response."""
+
+    llm_meta: LlmMetaResponse | None = Field(default=None, description="LLM metadata")
