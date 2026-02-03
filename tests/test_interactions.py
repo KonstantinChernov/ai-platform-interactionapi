@@ -163,7 +163,9 @@ def mock_llm_interaction_detail_response() -> LlmInteractionDetailResponse:
 
 
 @pytest.fixture
-def mock_interaction_list_response(mock_interaction_short_response: InteractionShortResponse) -> InteractionListResponse:
+def mock_interaction_list_response(
+    mock_interaction_short_response: InteractionShortResponse,
+) -> InteractionListResponse:
     """Create a mock interaction list response."""
     return InteractionListResponse(
         items=[mock_interaction_short_response],
@@ -280,9 +282,7 @@ async def test_list_rasa_interactions_with_filters(
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(
-            f"/interactions/rasa?project_id={project_id}&status=completed&source=ROBOT"
-        )
+        response = await test_client.get(f"/interactions/rasa?project_id={project_id}&status=completed&source=ROBOT")
 
         assert response.status_code == 200
         call_kwargs = mock_service.list_rasa_interactions.call_args.kwargs
@@ -319,9 +319,7 @@ async def test_get_rasa_interaction_not_found_returns_404(
     interaction_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.side_effect = InteractionNotFoundError(
-            interaction_id, DialogType.RASA
-        )
+        mock_service.get_rasa_interaction.side_effect = InteractionNotFoundError(interaction_id, DialogType.RASA)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get(f"/interactions/rasa/{interaction_id}")
@@ -474,9 +472,7 @@ async def test_get_llm_interaction_not_found_returns_404(
     interaction_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_llm_interaction.side_effect = InteractionNotFoundError(
-            interaction_id, DialogType.LLM
-        )
+        mock_service.get_llm_interaction.side_effect = InteractionNotFoundError(interaction_id, DialogType.LLM)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get(f"/interactions/llm/{interaction_id}")

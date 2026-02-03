@@ -194,9 +194,7 @@ class InteractionService:
             feedback_created_at=i.feedback_created_at,
             feedback_updated_at=i.feedback_updated_at,
             messages=[MessageResponse.model_validate(m) for m in i.messages],
-            quality_control=QualityControlResponse.model_validate(i.quality_control)
-            if i.quality_control
-            else None,
+            quality_control=QualityControlResponse.model_validate(i.quality_control) if i.quality_control else None,
             project=ProjectShortResponse.model_validate(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
             rasa_meta=RasaMetaResponse.model_validate(i.rasa_meta) if i.rasa_meta else None,
@@ -249,9 +247,7 @@ class InteractionService:
             feedback_created_at=i.feedback_created_at,
             feedback_updated_at=i.feedback_updated_at,
             messages=[MessageResponse.model_validate(m) for m in i.messages],
-            quality_control=QualityControlResponse.model_validate(i.quality_control)
-            if i.quality_control
-            else None,
+            quality_control=QualityControlResponse.model_validate(i.quality_control) if i.quality_control else None,
             project=ProjectShortResponse.model_validate(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
             llm_meta=LlmMetaResponse.model_validate(i.llm_meta) if i.llm_meta else None,
