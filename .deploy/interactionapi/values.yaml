@@ -37,8 +37,8 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: your-registry/interactionapi
-  tag: "latest"
+  repository: "${CI_REGISTRY_IMAGE}"
+  tag: "${IMAGE_TAG}"
   pullPolicy: IfNotPresent
 
 replicaCount: 1
