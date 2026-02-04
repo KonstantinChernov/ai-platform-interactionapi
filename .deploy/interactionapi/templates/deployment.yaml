@@ -1,3 +1,36 @@
+# apiVersion: apps/v1
+# kind: Deployment
+# metadata:
+#   name: {{ include "interactionapi.fullname" . }}
+#   labels:
+#     app: {{ include "interactionapi.name" . }}
+# spec:
+#   replicas: {{ .Values.replicaCount }}
+#   selector:
+#     matchLabels:
+#       app: {{ include "interactionapi.name" . }}
+#   template:
+#     metadata:
+#       labels:
+#         app: {{ include "interactionapi.name" . }}
+#     spec:
+#       imagePullSecrets:
+#         {{- toYaml . | nindent 8 }}
+
+#       containers:
+#         - name: interactionapi
+#           image: "{{ .Values.image.repository }}"
+#           imagePullSecrets: {{ .Values.image.pullPolicy }}
+
+#           ports:
+#             - containerPort: {{ .Values.service.targetPort }}
+#           resources:
+# {{- if .Values.resources }}
+# {{ toYaml .Values.resources | indent 12 }}
+# {{- else }}
+#             {}
+# {{- end }}
+# templates/deployment.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -9,24 +42,23 @@ spec:
   selector:
     matchLabels:
       app: {{ include "interactionapi.name" . }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: "25%"
+      maxUnavailable: "25%"
   template:
     metadata:
       labels:
         app: {{ include "interactionapi.name" . }}
     spec:
-      imagePullSecrets:
-        {{- toYaml . | nindent 8 }}
-
       containers:
         - name: interactionapi
-          image: "{{ .Values.image.repository }}"
-          imagePullSecrets: {{ .Values.image.pullPolicy }}
-
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.service.targetPort }}
-          resources:
-{{- if .Values.resources }}
-{{ toYaml .Values.resources | indent 12 }}
-{{- else }}
-            {}
-{{- end }}
+      {{- if .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml .Values.imagePullSecrets | nindent 8 }}
+      {{- end }}

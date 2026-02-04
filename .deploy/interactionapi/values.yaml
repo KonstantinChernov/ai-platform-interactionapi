@@ -1,17 +1,34 @@
-image:
-  repository: ""
-  tag: ""
-  pullPolicy: IfNotPresent
+# image:
+#   repository: ""
+#   tag: ""
+#   pullPolicy: IfNotPresent
 
+# replicaCount: 1
+
+# imagePullSecrets:
+#   - name: regcred-aipos
+
+# service:
+#   type: ClusterIP
+#   port: 80          
+#   targetPort: 8000 
+
+# resources: {}
+
+# values.yaml
 replicaCount: 1
 
+image:
+  repository: gitlab-ai.tbcbank.uz:5005/aiops/ai-platform/ai.platform.interactionapi/cache
+  tag: "1.0.0"            # <-- поменяй на IMAGE_TAG из CI/CD
+  pullPolicy: IfNotPresent
+
 imagePullSecrets:
-  - name: regcred-aipos
+  - name: regcred-aipos     # <-- секрет с доступом к GitLab Registry
 
 service:
   type: ClusterIP
-  port: 80          
-  targetPort: 8000 
+  port: 80
+  targetPort: 8000
 
 resources: {}
-

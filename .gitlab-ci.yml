@@ -116,9 +116,13 @@ Deploy:
     - Build
   script:
     - echo "Deploying with Helm..."
-    - helm upgrade --install interactionapi .deploy/interactionapi
-        --namespace "aiphoria-test"
-        --create-namespace
+    # - helm upgrade --install interactionapi .deploy/interactionapi
+    #     --namespace "aiphoria-test"
+    #     --create-namespace
+    helm upgrade --install interactionapi .deploy/interactionapi \
+      --namespace "aiphoria-test" \
+      --create-namespace \
+      --values values.yaml
   environment:
     name: "production"
   only:
