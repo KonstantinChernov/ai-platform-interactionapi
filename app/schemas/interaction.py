@@ -139,6 +139,33 @@ class LlmMetaResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class DeltamMetaResponse(BaseModel):
+    """DeltaM CRM meta response schema."""
+
+    id: int = Field(..., description="DeltaM meta unique identifier")
+    loan_id: str | None = Field(default=None, description="Loan ID")
+    loan_name: str | None = Field(default=None, description="Loan name")
+    loan_sum: str | None = Field(default=None, description="Loan sum")
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
+class GenesysMetaResponse(BaseModel):
+    """Genesys CRM meta response schema."""
+
+    id: int = Field(..., description="Genesys meta unique identifier")
+    genesys_id: str | None = Field(default=None, description="Genesys ID")
+    genesys_name: str | None = Field(default=None, description="Genesys name")
+    genesys_campaign: str | None = Field(default=None, description="Genesys campaign")
+    genesys_call_uuid: str | None = Field(default=None, description="Genesys call UUID")
+    created_at: datetime = Field(..., description="Creation timestamp")
+    updated_at: datetime = Field(..., description="Last update timestamp")
+
+    model_config = {"from_attributes": True}
+
+
 class ProjectShortResponse(BaseModel):
     """Short project response for nested data."""
 
@@ -212,6 +239,8 @@ class InteractionBaseDetailResponse(BaseModel):
     quality_control: QualityControlResponse | None = Field(default=None, description="Quality control data")
     project: ProjectShortResponse = Field(..., description="Project data")
     channel: ChannelShortResponse | None = Field(default=None, description="Channel data")
+    deltam_meta: DeltamMetaResponse | None = Field(default=None, description="DeltaM CRM metadata")
+    genesys_meta: GenesysMetaResponse | None = Field(default=None, description="Genesys CRM metadata")
 
     model_config = {"from_attributes": True}
 

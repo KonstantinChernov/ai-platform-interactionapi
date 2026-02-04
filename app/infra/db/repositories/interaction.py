@@ -50,6 +50,8 @@ class InteractionRepository:
                 joinedload(model.channel),
                 joinedload(model.quality_control),
                 selectinload(model.messages),
+                joinedload(model.deltam_meta),
+                joinedload(model.genesys_meta),
             )
         )
 
