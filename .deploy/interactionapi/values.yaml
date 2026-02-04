@@ -33,7 +33,7 @@ nameOverride: ""
 fullnameOverride: ""
 
 imagePullSecrets:
-  - name: regcred-aipos
+  - name: registrysecret
 
 replicaCount: 1
 
