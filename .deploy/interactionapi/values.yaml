@@ -1,15 +1,12 @@
-# Default values for interactionapi.
-
-# Можно переопределить имя через values/--set
-nameOverride: ""
-fullnameOverride: ""
-
 image:
-  repository: "interactionapi"
+  repository: ""
   tag: ""
   pullPolicy: IfNotPresent
 
 replicaCount: 1
+
+imagePullSecrets:
+  - name: regcred-aipos
 
 service:
   type: ClusterIP
@@ -17,39 +14,4 @@ service:
   targetPort: 8000 
 
 resources: {}
-  # limits:
-  #   cpu: 500m
-  #   memory: 512Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
 
-nodeSelector: {}
-tolerations: []
-affinity: {}
-
-# Имя релиза (по умолчанию берётся из helm release)
-nameOverride: ""
-fullnameOverride: ""
-
-imagePullSecrets:
-  - name: regcred-aipos
-
-replicaCount: 1
-
-service:
-  type: ClusterIP
-  port: 80         
-  targetPort: 8000  
-
-resources: {}
-  # limits:
-  #   cpu: 500m
-  #   memory: 512Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 128Mi
-
-nodeSelector: {}
-tolerations: []
-affinity: {}
