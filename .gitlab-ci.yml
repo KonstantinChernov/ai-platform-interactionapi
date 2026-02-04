@@ -116,7 +116,7 @@ Deploy:
     - Build
   script:
     - |
-      helm upgrade --install $HELM_RELEASE_NAME . \
+      helm upgrade --install interactionapi .deploy/interactionapi \
         --history-max 3 \
         --insecure-skip-tls-verify \
         --namespace ${CI_ENVIRONMENT_NAME} \
