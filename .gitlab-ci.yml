@@ -127,7 +127,7 @@ Deploy:
         --debug \
         --wait \
         --wait-for-jobs \
-        -f values.yaml
+        -f .deploy/interactionapi/values.yaml
 
   environment:
     name: "production"
