@@ -14,10 +14,13 @@ spec:
       labels:
         app: {{ include "interactionapi.name" . }}
     spec:
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+
       containers:
         - name: interactionapi
           image: "{{ .Values.image.repository }}"
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          imagePullSecrets: {{ .Values.image.pullPolicy }}
 
           ports:
             - containerPort: {{ .Values.service.targetPort }}
