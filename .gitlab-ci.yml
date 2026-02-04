@@ -120,7 +120,7 @@ Deploy:
         --namespace "aiphoria-test"
         --create-namespace
   environment:
-    name: "${K8S_ENVIRONMENT:-production}"
+    name: "production"
   only:
     - main
 
