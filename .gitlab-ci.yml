@@ -123,6 +123,7 @@ Deploy:
         --namespace "aiphoria-test" \
         --create-namespace \
         --values values.yaml
+
   environment:
     name: "production"
   only:
