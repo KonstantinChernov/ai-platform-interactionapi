@@ -116,6 +116,7 @@ Deploy:
     - Build
   script:
     - |
+      helm template interactionapi .deploy/interactionapi --values .deploy/interactionapi/values.yaml
       helm upgrade --install interactionapi .deploy/interactionapi \
         --history-max 3 \
         --insecure-skip-tls-verify \
