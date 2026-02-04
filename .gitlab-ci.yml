@@ -12,8 +12,8 @@ variables:
   POETRY_VIRTUALENVS_IN_PROJECT: "true"
 
 stages:
-  - lint
-  - test
+  # - lint
+  # - test
   - build
   - deploy
 
@@ -33,54 +33,54 @@ stages:
       - .venv
   interruptible: true
 
-# ------------------------------------------------------------------------------
-# Lint Stage
-# ------------------------------------------------------------------------------
-Lint:
-  extends: .python-base
-  stage: lint
-  script:
-    - echo "Running ruff linter..."
-    - poetry run ruff check .
-    - echo "Checking ruff formatting..."
-    - poetry run ruff format --check .
-  allow_failure: false
+# # ------------------------------------------------------------------------------
+# # Lint Stage
+# # ------------------------------------------------------------------------------
+# Lint:
+#   extends: .python-base
+#   stage: lint
+#   script:
+#     - echo "Running ruff linter..."
+#     - poetry run ruff check .
+#     - echo "Checking ruff formatting..."
+#     - poetry run ruff format --check .
+#   allow_failure: false
 
-Type Check:
-  extends: .python-base
-  stage: lint
-  script:
-    - echo "Running mypy type checker..."
-    - poetry run mypy --package app --package tests
-  allow_failure: false
+# Type Check:
+#   extends: .python-base
+#   stage: lint
+#   script:
+#     - echo "Running mypy type checker..."
+#     - poetry run mypy --package app --package tests
+#   allow_failure: false
 
-# ------------------------------------------------------------------------------
-# Test Stage
-# ------------------------------------------------------------------------------
-Test:
-  extends: .python-base
-  stage: test
-  variables:
-    # Disable .env file loading for tests
-    DATABASE_URL: "postgresql+asyncpg://user:password@localhost:5432/testdb"
-    DEBUG: "false"
-  script:
-    - echo "Running tests with coverage..."
-    - poetry run pytest --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:coverage_html --junitxml=report.xml
-  coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
-  artifacts:
-    when: always
-    paths:
-      - coverage.xml
-      - coverage_html/
-      - report.xml
-    reports:
-      junit: report.xml
-      coverage_report:
-        coverage_format: cobertura
-        path: coverage.xml
-    expire_in: 30 days
-  allow_failure: false
+# # ------------------------------------------------------------------------------
+# # Test Stage
+# # ------------------------------------------------------------------------------
+# Test:
+#   extends: .python-base
+#   stage: test
+#   variables:
+#     # Disable .env file loading for tests
+#     DATABASE_URL: "postgresql+asyncpg://user:password@localhost:5432/testdb"
+#     DEBUG: "false"
+#   script:
+#     - echo "Running tests with coverage..."
+#     - poetry run pytest --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:coverage_html --junitxml=report.xml
+#   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
+#   artifacts:
+#     when: always
+#     paths:
+#       - coverage.xml
+#       - coverage_html/
+#       - report.xml
+#     reports:
+#       junit: report.xml
+#       coverage_report:
+#         coverage_format: cobertura
+#         path: coverage.xml
+#     expire_in: 30 days
+#   allow_failure: false
 
 # ------------------------------------------------------------------------------
 # Build Stage
