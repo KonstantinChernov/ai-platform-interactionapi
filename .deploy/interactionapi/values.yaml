@@ -5,3 +5,7 @@ image:
 replicaCount: 1
 imagePullSecrets:
   - name: regcred-aipos
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8000

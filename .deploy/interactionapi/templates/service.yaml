@@ -21,7 +21,7 @@ metadata:
   labels:
     app: {{ include "interactionapi.name" . }}
 spec:
-  type: {{ .Values.service.type }}
+  type: {{ .Values.service.type | default "ClusterIP" }}
   selector:
     app: {{ include "interactionapi.name" . }}
   ports:
