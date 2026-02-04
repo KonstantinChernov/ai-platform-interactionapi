@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import Boolean, ForeignKey, Index, String, Text, func
+from sqlalchemy import Boolean, Enum, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
+from app.infra.db.models.enums import CrmType
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -24,6 +25,7 @@ class Project(Base):
     description: Mapped[str | None] = mapped_column(Text)
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("project.id"))
+    crm: Mapped[CrmType | None] = mapped_column(Enum(CrmType, name="crm_type"))
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())
 
@@ -39,4 +41,5 @@ class Project(Base):
         Index("ix_project_parent_id", "parent_id"),
         Index("ix_project_archived", "archived"),
         Index("ix_project_name", "name"),
+        Index("ix_project_crm", "crm"),
     )

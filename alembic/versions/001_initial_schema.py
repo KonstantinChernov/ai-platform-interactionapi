@@ -48,6 +48,7 @@ def upgrade() -> None:
         sa.Column("description", sa.Text(), nullable=True),
         sa.Column("archived", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("parent_id", sa.UUID(), nullable=True),
+        sa.Column("crm", postgresql.ENUM("DELTAM", "GENESYS", name="crm_type", create_type=False), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.ForeignKeyConstraint(["parent_id"], ["project.id"]),
@@ -56,6 +57,7 @@ def upgrade() -> None:
     op.create_index("ix_project_parent_id", "project", ["parent_id"])
     op.create_index("ix_project_archived", "project", ["archived"])
     op.create_index("ix_project_name", "project", ["name"])
+    op.create_index("ix_project_crm", "project", ["crm"])
 
     # Create channel table
     op.create_table(

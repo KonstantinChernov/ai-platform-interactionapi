@@ -14,6 +14,8 @@ from app.infra.db.models.enums import DialogType, EntityType, SourceType
 from app.main import app
 from app.schemas.interaction import (
     ChannelShortResponse,
+    DeltamMetaResponse,
+    GenesysMetaResponse,
     InteractionListResponse,
     InteractionShortResponse,
     LlmInteractionDetailResponse,
@@ -96,6 +98,73 @@ def mock_rasa_interaction_detail_response() -> RasaInteractionDetailResponse:
         quality_control=None,
         project=ProjectShortResponse(id=project_id, name="Test Project"),
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        deltam_meta=None,
+        genesys_meta=None,
+        rasa_meta=RasaMetaResponse(
+            id=1,
+            rasa_steps={"step1": "value1"},
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
+    )
+
+
+@pytest.fixture
+def mock_rasa_interaction_with_deltam_meta() -> RasaInteractionDetailResponse:
+    """Create a mock RASA interaction detail response with DeltaM CRM meta."""
+    project_id = uuid4()
+    channel_id = uuid4()
+    return RasaInteractionDetailResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        dialog_type="RASA",
+        crm_type="DELTAM",
+        project_id=project_id,
+        channel_id=channel_id,
+        aiph_call_id="call-123",
+        aiph_rps_id=None,
+        aiph_rasa_id="rasa-123",
+        aiph_scenario_path=None,
+        aiph_channel=None,
+        status="completed",
+        meta_data=None,
+        metric_steps=None,
+        events=None,
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        audio_url=None,
+        hangup_reason=None,
+        result_call="success",
+        duration=300,
+        phone_number="+1234567890",
+        payload_name=None,
+        is_interrupted=False,
+        is_fallback=False,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        error_type=None,
+        error_message=None,
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        rating=None,
+        feedback=None,
+        feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
+        feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        messages=[],
+        quality_control=None,
+        project=ProjectShortResponse(id=project_id, name="Test Project"),
+        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        deltam_meta=DeltamMetaResponse(
+            id=1,
+            loan_id="LOAN-123",
+            loan_name="Test Loan",
+            loan_sum="10000",
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
+        genesys_meta=None,
         rasa_meta=RasaMetaResponse(
             id=1,
             rasa_steps={"step1": "value1"},
@@ -152,6 +221,75 @@ def mock_llm_interaction_detail_response() -> LlmInteractionDetailResponse:
         quality_control=None,
         project=ProjectShortResponse(id=project_id, name="Test Project"),
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        deltam_meta=None,
+        genesys_meta=None,
+        llm_meta=LlmMetaResponse(
+            id=1,
+            is_autoban=False,
+            is_autocensor=True,
+            created_at=datetime(2024, 1, 1, 11, 0, 0),
+            updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        ),
+    )
+
+
+@pytest.fixture
+def mock_llm_interaction_with_genesys_meta() -> LlmInteractionDetailResponse:
+    """Create a mock LLM interaction detail response with Genesys CRM meta."""
+    project_id = uuid4()
+    channel_id = uuid4()
+    return LlmInteractionDetailResponse(
+        id=uuid4(),
+        type=EntityType.CHAT,
+        source=SourceType.ROBOT,
+        dialog_type="LLM",
+        crm_type="GENESYS",
+        project_id=project_id,
+        channel_id=channel_id,
+        aiph_call_id="call-456",
+        aiph_rps_id=None,
+        aiph_rasa_id=None,
+        aiph_scenario_path=None,
+        aiph_channel=None,
+        status="completed",
+        meta_data=None,
+        metric_steps=None,
+        events=None,
+        start_time=datetime(2024, 1, 1, 11, 0, 0),
+        end_time=datetime(2024, 1, 1, 11, 10, 0),
+        audio_url=None,
+        hangup_reason=None,
+        result_call="success",
+        duration=600,
+        phone_number="+0987654321",
+        payload_name=None,
+        is_interrupted=False,
+        is_fallback=False,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        error_type=None,
+        error_message=None,
+        created_at=datetime(2024, 1, 1, 11, 0, 0),
+        updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        rating=None,
+        feedback=None,
+        feedback_created_at=datetime(2024, 1, 1, 11, 0, 0),
+        feedback_updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        messages=[],
+        quality_control=None,
+        project=ProjectShortResponse(id=project_id, name="Test Project"),
+        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        deltam_meta=None,
+        genesys_meta=GenesysMetaResponse(
+            id=1,
+            genesys_id="GEN-123",
+            genesys_name="Test Genesys",
+            genesys_campaign="Campaign-1",
+            genesys_call_uuid="uuid-123",
+            created_at=datetime(2024, 1, 1, 11, 0, 0),
+            updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        ),
         llm_meta=LlmMetaResponse(
             id=1,
             is_autoban=False,
@@ -499,3 +637,92 @@ async def test_get_llm_interaction_response_contains_llm_meta(
         assert data["llm_meta"] is not None
         assert "is_autoban" in data["llm_meta"]
         assert "is_autocensor" in data["llm_meta"]
+
+
+# ==================== CRM Meta Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_get_rasa_interaction_response_contains_deltam_meta(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_with_deltam_meta: RasaInteractionDetailResponse,
+) -> None:
+    """Test that get RASA interaction response contains deltam_meta when project.crm is DELTAM."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_rasa_interaction.return_value = mock_rasa_interaction_with_deltam_meta
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/rasa/{mock_rasa_interaction_with_deltam_meta.id}")
+        data = response.json()
+
+        assert "deltam_meta" in data
+        assert data["deltam_meta"] is not None
+        assert "loan_id" in data["deltam_meta"]
+        assert data["deltam_meta"]["loan_id"] == "LOAN-123"
+        assert "genesys_meta" in data
+        assert data["genesys_meta"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_llm_interaction_response_contains_genesys_meta(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_llm_interaction_with_genesys_meta: LlmInteractionDetailResponse,
+) -> None:
+    """Test that get LLM interaction response contains genesys_meta when project.crm is GENESYS."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_llm_interaction.return_value = mock_llm_interaction_with_genesys_meta
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/llm/{mock_llm_interaction_with_genesys_meta.id}")
+        data = response.json()
+
+        assert "genesys_meta" in data
+        assert data["genesys_meta"] is not None
+        assert "genesys_id" in data["genesys_meta"]
+        assert data["genesys_meta"]["genesys_id"] == "GEN-123"
+        assert "deltam_meta" in data
+        assert data["deltam_meta"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_rasa_interaction_response_crm_meta_fields_present(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: RasaInteractionDetailResponse,
+) -> None:
+    """Test that get RASA interaction response always includes CRM meta fields (even if null)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_rasa_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/rasa/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        # Both CRM meta fields should be present in response schema
+        assert "deltam_meta" in data
+        assert "genesys_meta" in data
+
+
+@pytest.mark.asyncio
+async def test_get_llm_interaction_response_crm_meta_fields_present(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_llm_interaction_detail_response: LlmInteractionDetailResponse,
+) -> None:
+    """Test that get LLM interaction response always includes CRM meta fields (even if null)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_llm_interaction.return_value = mock_llm_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/llm/{mock_llm_interaction_detail_response.id}")
+        data = response.json()
+
+        # Both CRM meta fields should be present in response schema
+        assert "deltam_meta" in data
+        assert "genesys_meta" in data

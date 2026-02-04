@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.infra.db.models.enums import CrmType
+
 
 class ProjectBase(BaseModel):
     """Base schema with common project fields."""
@@ -13,6 +15,7 @@ class ProjectBase(BaseModel):
     description: str | None = Field(default=None, description="Project description", examples=["A sample project"])
     archived: bool = Field(default=False, description="Whether the project is archived")
     parent_id: UUID | None = Field(default=None, description="Parent project ID for hierarchy")
+    crm: CrmType | None = Field(default=None, description="CRM type (DELTAM/GENESYS)")
 
 
 class ProjectCreate(ProjectBase):
@@ -28,6 +31,7 @@ class ProjectUpdate(BaseModel):
     description: str | None = Field(default=None, description="Project description")
     archived: bool | None = Field(default=None, description="Whether the project is archived")
     parent_id: UUID | None = Field(default=None, description="Parent project ID for hierarchy")
+    crm: CrmType | None = Field(default=None, description="CRM type (DELTAM/GENESYS)")
 
 
 class ProjectResponse(ProjectBase):

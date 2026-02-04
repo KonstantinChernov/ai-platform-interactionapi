@@ -5,10 +5,12 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import DialogType, SourceType
+from app.infra.db.models.enums import CrmType, DialogType, SourceType
 from app.infra.db.repositories.interaction import InteractionRepository
 from app.schemas.interaction import (
     ChannelShortResponse,
+    DeltamMetaResponse,
+    GenesysMetaResponse,
     InteractionListResponse,
     InteractionShortResponse,
     LlmInteractionDetailResponse,
@@ -155,6 +157,14 @@ class InteractionService:
         if not isinstance(i, Interaction):
             raise TypeError("Expected Interaction model")
 
+        # Determine CRM meta based on project.crm value
+        deltam_meta = None
+        genesys_meta = None
+        if i.project.crm == CrmType.DELTAM and i.deltam_meta:
+            deltam_meta = DeltamMetaResponse.model_validate(i.deltam_meta)
+        elif i.project.crm == CrmType.GENESYS and i.genesys_meta:
+            genesys_meta = GenesysMetaResponse.model_validate(i.genesys_meta)
+
         return RasaInteractionDetailResponse(
             id=i.id,
             type=i.type,
@@ -197,6 +207,8 @@ class InteractionService:
             quality_control=QualityControlResponse.model_validate(i.quality_control) if i.quality_control else None,
             project=ProjectShortResponse.model_validate(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
+            deltam_meta=deltam_meta,
+            genesys_meta=genesys_meta,
             rasa_meta=RasaMetaResponse.model_validate(i.rasa_meta) if i.rasa_meta else None,
         )
 
@@ -207,6 +219,14 @@ class InteractionService:
         i = interaction
         if not isinstance(i, Interaction):
             raise TypeError("Expected Interaction model")
+
+        # Determine CRM meta based on project.crm value
+        deltam_meta = None
+        genesys_meta = None
+        if i.project.crm == CrmType.DELTAM and i.deltam_meta:
+            deltam_meta = DeltamMetaResponse.model_validate(i.deltam_meta)
+        elif i.project.crm == CrmType.GENESYS and i.genesys_meta:
+            genesys_meta = GenesysMetaResponse.model_validate(i.genesys_meta)
 
         return LlmInteractionDetailResponse(
             id=i.id,
@@ -250,5 +270,7 @@ class InteractionService:
             quality_control=QualityControlResponse.model_validate(i.quality_control) if i.quality_control else None,
             project=ProjectShortResponse.model_validate(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
+            deltam_meta=deltam_meta,
+            genesys_meta=genesys_meta,
             llm_meta=LlmMetaResponse.model_validate(i.llm_meta) if i.llm_meta else None,
         )
