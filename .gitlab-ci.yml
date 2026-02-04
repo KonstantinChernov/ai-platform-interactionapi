@@ -105,3 +105,22 @@ Build:
     - Lint
     - Type Check
     - Test
+
+# ------------------------------------------------------------------------------
+# Deploy Stage
+# ------------------------------------------------------------------------------
+Deploy:
+  image: alpine/helm:3.14.0
+  stage: deploy
+  needs:
+    - Build
+  script:
+    - echo "Deploying with Helm..."
+    - helm upgrade --install interactionapi .deploy/interactionapi
+        --namespace "aiphoria-test"
+        --create-namespace
+  environment:
+    name: "${K8S_ENVIRONMENT:-production}"
+  only:
+    - main
+

@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "interactionapi.fullname" . }}
+  labels:
+    app: {{ include "interactionapi.name" . }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: {{ include "interactionapi.name" . }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+      name: http
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "interactionapi.fullname" . }}
+  labels:
+    app: {{ include "interactionapi.name" . }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: {{ include "interactionapi.name" . }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.targetPort }}
+      protocol: TCP
+      name: http

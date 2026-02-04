@@ -1,0 +1,13 @@
+apiVersion: v2
+name: interactionapi
+description: Simple Helm chart for Interaction API (FastAPI)
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+
+apiVersion: v2
+name: interactionapi
+description: Heml chart
+type: application
+version: 0.1.0
+appVersion: "1.0.0"

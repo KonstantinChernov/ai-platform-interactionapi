@@ -1,0 +1,61 @@
+# Default values for interactionapi.
+
+# Можно переопределить имя через values/--set
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # По умолчанию берём образ из GitLab Container Registry текущего проекта.
+  # В CI эти переменные подставятся из окружения GitLab:
+  #   CI_REGISTRY_IMAGE -> registry.gitlab.../group/project
+  #   IMAGE_TAG         -> python-${CI_COMMIT_SHORT_SHA}
+  repository: "${CI_REGISTRY_IMAGE}"
+  tag: "${IMAGE_TAG}"
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 80          # порт сервиса (в кластере)
+  targetPort: 8000  # порт внутри контейнера, где слушает FastAPI
+
+resources: {}
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Имя релиза (по умолчанию берётся из helm release)
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  repository: your-registry/interactionapi
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 80          # порт сервиса (в кластере)
+  targetPort: 8000  # порт внутри контейнера, где слушает FastAPI
+
+resources: {}
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
