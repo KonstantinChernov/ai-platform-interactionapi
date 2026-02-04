@@ -37,9 +37,10 @@ nameOverride: ""
 fullnameOverride: ""
 
 image:
-  repository: "${CI_REGISTRY_IMAGE}"
-  tag: "${IMAGE_TAG}"
+  repository: gitlab-ai.tbcbank.uz:5005/aiops/ai-platform/ai.platform.interactionapi/cache
+  tag: "latest"
   pullPolicy: IfNotPresent
+
 
 replicaCount: 1
 
