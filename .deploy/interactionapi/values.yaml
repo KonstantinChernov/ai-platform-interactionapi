@@ -36,11 +36,8 @@ affinity: {}
 nameOverride: ""
 fullnameOverride: ""
 
-image:
-  repository: gitlab-ai.tbcbank.uz:5005/aiops/ai-platform/ai.platform.interactionapi/cache
-  tag: "latest"
-  pullPolicy: IfNotPresent
-
+imagePullSecrets:
+  - name: regcred-aipos
 
 replicaCount: 1
 
