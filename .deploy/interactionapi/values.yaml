@@ -12,7 +12,7 @@ service:
 
 ingress:
   enabled: true
-  className: ""
+  className: "nginx-main"
   annotations: {}
   hosts:
     - host: "interactionapi-test.tbcuz.loc"
