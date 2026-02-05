@@ -8,5 +8,14 @@ imagePullSecrets:
 service:
   type: ClusterIP
   port: 80
-  
   targetPort: 8000
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: ""
+      paths:
+        - path: /
+          pathType: Prefix
