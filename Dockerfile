@@ -21,6 +21,9 @@ WORKDIR /app
 COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
+# Database connection
+ENV DATABASE_URL=postgresql://ai_interactions:xrsaFRJgAfyh5uSLF9NYoNR6z2zttJVYk4p@pgaifarm.tbcuz.loc:5432/ai_interactions
+
 # Copy application code
 COPY app ./app
 COPY alembic ./alembic
