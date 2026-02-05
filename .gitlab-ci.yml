@@ -131,7 +131,7 @@ Deploy:
         -f .deploy/interactionapi/values.yaml
 
   environment:
-    name: "production"
+    name: "aiphoria-test"
   only:
     - main
 
