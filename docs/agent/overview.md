@@ -27,9 +27,5 @@ Backend service for monitoring call-center conversations (voice/chat) with:
 - Logging: structured JSON logs; include correlation_id, service, operation, latency
 - OpenAPI: mandatory and up-to-date
 
-## Code structure
-- Dont create empty __init__ files, or files only for imports
-- Use only absolute imports
-
 ## Packages
 - Use only poetry for packages managment and running tools

@@ -68,3 +68,7 @@ alwaysApply: true
 ## Session discipline
 - After finishing a task, explicitly instruct the user to start a new chat session for the next task.
 - Do not start the next task in the same session unless the user explicitly asks.
+
+## Code structure
+- Dont create empty __init__ files, or files only for imports
+- Use only absolute imports
