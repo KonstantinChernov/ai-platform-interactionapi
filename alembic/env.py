@@ -11,6 +11,17 @@ from alembic import context
 from app.config import settings
 from app.infra.db.base import Base
 
+# Import all models so Alembic can detect them via Base.metadata
+from app.infra.db.models.channel import Channel as Channel  # noqa: F401
+from app.infra.db.models.deltam_meta import DeltamMeta as DeltamMeta  # noqa: F401
+from app.infra.db.models.genesys_meta import GenesysMeta as GenesysMeta  # noqa: F401
+from app.infra.db.models.interaction import Interaction as Interaction  # noqa: F401
+from app.infra.db.models.llm_meta import LlmMeta as LlmMeta  # noqa: F401
+from app.infra.db.models.message import Message as Message  # noqa: F401
+from app.infra.db.models.project import Project as Project  # noqa: F401
+from app.infra.db.models.quality_control import InteractionQualityControl as InteractionQualityControl  # noqa: F401
+from app.infra.db.models.rasa_meta import RasaMeta as RasaMeta  # noqa: F401
+
 # Alembic Config object
 config = context.config
 
