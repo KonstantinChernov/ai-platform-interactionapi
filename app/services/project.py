@@ -50,6 +50,8 @@ class ProjectService:
             description=data.description,
             archived=data.archived,
             parent_id=data.parent_id,
+            crm=data.crm,
+            dialog_type=data.dialog_type,
         )
         project = await self._repo.create(project)
         await self._session.commit()
