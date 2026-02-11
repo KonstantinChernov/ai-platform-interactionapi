@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.infra.db.models.enums import DialogType, SourceType
+from app.infra.db.models.enums import CrmType, DialogType, SourceType
 
 if TYPE_CHECKING:
     from app.infra.db.models.interaction import Interaction
@@ -40,42 +40,58 @@ class InteractionRepository:
 
         return Project
 
-    async def get_by_id_with_details(
-        self,
-        interaction_id: UUID,
-        dialog_type: DialogType,
-    ) -> "Interaction | None":
-        """Get interaction by ID with all related data for detail view."""
+    async def get_by_id_with_details(self, interaction_id: UUID) -> "Interaction | None":
+        """Get interaction by ID with related data. Loads only necessary metas based on project.dialog_type and project.crm."""
         model = self._get_model()
         project_model = self._get_project_model()
 
+        # First load interaction with project, channel, messages, quality_control (no metas)
         query: Any = (
             select(model)
             .join(project_model, model.project_id == project_model.id)
             .where(model.id == interaction_id)
-            .where(project_model.dialog_type == dialog_type)
             .options(
                 joinedload(model.project),
                 joinedload(model.channel),
                 joinedload(model.quality_control),
                 selectinload(model.messages),
-                joinedload(model.deltam_meta),
-                joinedload(model.genesys_meta),
             )
         )
-
-        if dialog_type == DialogType.RASA:
-            query = query.options(joinedload(model.rasa_meta))
-        elif dialog_type == DialogType.LLM:
-            query = query.options(joinedload(model.llm_meta))
-
         result: Any = await self._session.execute(query)
         row: Interaction | None = result.unique().scalar_one_or_none()
+        if row is None:
+            return None
+
+        # Load only necessary metas based on project.dialog_type and project.crm
+        proj = row.project
+        opts: list[Any] = []
+        if proj.dialog_type == DialogType.RASA:
+            opts.append(joinedload(model.rasa_meta))
+        elif proj.dialog_type == DialogType.LLM:
+            opts.append(joinedload(model.llm_meta))
+        if proj.crm == CrmType.DELTAM:
+            opts.append(joinedload(model.deltam_meta))
+        elif proj.crm == CrmType.GENESYS:
+            opts.append(joinedload(model.genesys_meta))
+
+        if opts:
+            reload_query = (
+                select(model)
+                .where(model.id == interaction_id)
+                .options(*opts)
+            )
+            reload_result = await self._session.execute(reload_query)
+            reload_row = reload_result.unique().scalar_one_or_none()
+            if reload_row:
+                row.deltam_meta = reload_row.deltam_meta
+                row.genesys_meta = reload_row.genesys_meta
+                row.rasa_meta = reload_row.rasa_meta
+                row.llm_meta = reload_row.llm_meta
         return row
 
     async def get_list(
         self,
-        dialog_type: DialogType,
+        dialog_type: DialogType | None = None,
         offset: int = 0,
         limit: int = 20,
         project_id: UUID | None = None,
@@ -95,9 +111,10 @@ class InteractionRepository:
         query: Any = (
             select(model)
             .join(project_model, model.project_id == project_model.id)
-            .where(project_model.dialog_type == dialog_type)
             .order_by(model.start_time.desc())
         )
+        if dialog_type is not None:
+            query = query.where(project_model.dialog_type == dialog_type)
 
         # Apply common filters
         if project_id is not None:
@@ -117,8 +134,10 @@ class InteractionRepository:
         if result_call is not None:
             query = query.where(model.result_call.ilike(f"%{result_call}%"))
 
-        # Apply LLM-specific filters via join
-        if dialog_type == DialogType.LLM and (is_autoban is not None or is_autocensor is not None):
+        # Apply LLM-specific filters via join (when filtering by LLM or when filters set)
+        if (is_autoban is not None or is_autocensor is not None) and (
+            dialog_type is None or dialog_type == DialogType.LLM
+        ):
             llm_meta_model = self._get_llm_meta_model()
             query = query.join(llm_meta_model, model.id == llm_meta_model.interaction_id)
             if is_autoban is not None:
@@ -132,7 +151,7 @@ class InteractionRepository:
 
     async def get_total_count(
         self,
-        dialog_type: DialogType,
+        dialog_type: DialogType | None = None,
         project_id: UUID | None = None,
         channel_id: UUID | None = None,
         start_date: datetime | None = None,
@@ -151,8 +170,9 @@ class InteractionRepository:
             select(func.count())
             .select_from(model)
             .join(project_model, model.project_id == project_model.id)
-            .where(project_model.dialog_type == dialog_type)
         )
+        if dialog_type is not None:
+            query = query.where(project_model.dialog_type == dialog_type)
 
         # Apply common filters
         if project_id is not None:
@@ -173,7 +193,9 @@ class InteractionRepository:
             query = query.where(model.result_call.ilike(f"%{result_call}%"))
 
         # Apply LLM-specific filters via join
-        if dialog_type == DialogType.LLM and (is_autoban is not None or is_autocensor is not None):
+        if (is_autoban is not None or is_autocensor is not None) and (
+            dialog_type is None or dialog_type == DialogType.LLM
+        ):
             llm_meta_model = self._get_llm_meta_model()
             query = query.join(llm_meta_model, model.id == llm_meta_model.interaction_id)
             if is_autoban is not None:

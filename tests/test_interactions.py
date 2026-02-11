@@ -16,13 +16,12 @@ from app.schemas.interaction import (
     ChannelShortResponse,
     DeltamMetaResponse,
     GenesysMetaResponse,
+    InteractionDetailResponse,
     InteractionListResponse,
     InteractionShortResponse,
-    LlmInteractionDetailResponse,
     LlmMetaResponse,
     MessageResponse,
     ProjectShortResponse,
-    RasaInteractionDetailResponse,
     RasaMetaResponse,
 )
 
@@ -53,11 +52,11 @@ def mock_interaction_short_response() -> InteractionShortResponse:
 
 
 @pytest.fixture
-def mock_rasa_interaction_detail_response() -> RasaInteractionDetailResponse:
+def mock_rasa_interaction_detail_response() -> InteractionDetailResponse:
     """Create a mock RASA interaction detail response."""
     project_id = uuid4()
     channel_id = uuid4()
-    return RasaInteractionDetailResponse(
+    return InteractionDetailResponse(
         id=uuid4(),
         type=EntityType.VOICE,
         source=SourceType.ROBOT,
@@ -107,15 +106,16 @@ def mock_rasa_interaction_detail_response() -> RasaInteractionDetailResponse:
             created_at=datetime(2024, 1, 1, 10, 0, 0),
             updated_at=datetime(2024, 1, 1, 10, 0, 0),
         ),
+        llm_meta=None,
     )
 
 
 @pytest.fixture
-def mock_rasa_interaction_with_deltam_meta() -> RasaInteractionDetailResponse:
+def mock_rasa_interaction_with_deltam_meta() -> InteractionDetailResponse:
     """Create a mock RASA interaction detail response with DeltaM CRM meta."""
     project_id = uuid4()
     channel_id = uuid4()
-    return RasaInteractionDetailResponse(
+    return InteractionDetailResponse(
         id=uuid4(),
         type=EntityType.VOICE,
         source=SourceType.ROBOT,
@@ -172,15 +172,16 @@ def mock_rasa_interaction_with_deltam_meta() -> RasaInteractionDetailResponse:
             created_at=datetime(2024, 1, 1, 10, 0, 0),
             updated_at=datetime(2024, 1, 1, 10, 0, 0),
         ),
+        llm_meta=None,
     )
 
 
 @pytest.fixture
-def mock_llm_interaction_detail_response() -> LlmInteractionDetailResponse:
+def mock_llm_interaction_detail_response() -> InteractionDetailResponse:
     """Create a mock LLM interaction detail response."""
     project_id = uuid4()
     channel_id = uuid4()
-    return LlmInteractionDetailResponse(
+    return InteractionDetailResponse(
         id=uuid4(),
         type=EntityType.CHAT,
         source=SourceType.ROBOT,
@@ -224,6 +225,7 @@ def mock_llm_interaction_detail_response() -> LlmInteractionDetailResponse:
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
         deltam_meta=None,
         genesys_meta=None,
+        rasa_meta=None,
         llm_meta=LlmMetaResponse(
             id=1,
             is_autoban=False,
@@ -235,11 +237,11 @@ def mock_llm_interaction_detail_response() -> LlmInteractionDetailResponse:
 
 
 @pytest.fixture
-def mock_llm_interaction_with_genesys_meta() -> LlmInteractionDetailResponse:
+def mock_llm_interaction_with_genesys_meta() -> InteractionDetailResponse:
     """Create a mock LLM interaction detail response with Genesys CRM meta."""
     project_id = uuid4()
     channel_id = uuid4()
-    return LlmInteractionDetailResponse(
+    return InteractionDetailResponse(
         id=uuid4(),
         type=EntityType.CHAT,
         source=SourceType.ROBOT,
@@ -291,6 +293,7 @@ def mock_llm_interaction_with_genesys_meta() -> LlmInteractionDetailResponse:
             created_at=datetime(2024, 1, 1, 11, 0, 0),
             updated_at=datetime(2024, 1, 1, 11, 0, 0),
         ),
+        rasa_meta=None,
         llm_meta=LlmMetaResponse(
             id=1,
             is_autoban=False,
@@ -330,18 +333,18 @@ async def test_client(mock_db_session: MagicMock) -> AsyncGenerator[AsyncClient,
     app.dependency_overrides.clear()
 
 
-# ==================== RASA Interactions Tests ====================
+# ==================== List Interactions Tests ====================
 
 
 @pytest.mark.asyncio
-async def test_list_rasa_interactions_returns_200(
+async def test_list_interactions_returns_200(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that list RASA interactions endpoint returns HTTP 200."""
+    """Test that list interactions endpoint returns HTTP 200."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_rasa_interactions.return_value = InteractionListResponse(
+        mock_service.list_interactions.return_value = InteractionListResponse(
             items=[],
             total=0,
             offset=0,
@@ -349,20 +352,20 @@ async def test_list_rasa_interactions_returns_200(
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions/rasa")
+        response = await test_client.get("/interactions")
 
         assert response.status_code == 200
 
 
 @pytest.mark.asyncio
-async def test_list_rasa_interactions_response_structure(
+async def test_list_interactions_response_structure(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that list RASA interactions response has correct structure."""
+    """Test that list interactions response has correct structure."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_rasa_interactions.return_value = InteractionListResponse(
+        mock_service.list_interactions.return_value = InteractionListResponse(
             items=[],
             total=0,
             offset=0,
@@ -370,7 +373,7 @@ async def test_list_rasa_interactions_response_structure(
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions/rasa")
+        response = await test_client.get("/interactions")
         data = response.json()
 
         assert "items" in data
@@ -380,14 +383,14 @@ async def test_list_rasa_interactions_response_structure(
 
 
 @pytest.mark.asyncio
-async def test_list_rasa_interactions_with_pagination(
+async def test_list_interactions_with_pagination(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that list RASA interactions respects pagination parameters."""
+    """Test that list interactions respects pagination parameters."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_rasa_interactions.return_value = InteractionListResponse(
+        mock_service.list_interactions.return_value = InteractionListResponse(
             items=[],
             total=0,
             offset=10,
@@ -395,25 +398,25 @@ async def test_list_rasa_interactions_with_pagination(
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions/rasa?offset=10&limit=5")
+        response = await test_client.get("/interactions?offset=10&limit=5")
 
         assert response.status_code == 200
-        mock_service.list_rasa_interactions.assert_called_once()
-        call_kwargs = mock_service.list_rasa_interactions.call_args.kwargs
+        mock_service.list_interactions.assert_called_once()
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
         assert call_kwargs["offset"] == 10
         assert call_kwargs["limit"] == 5
 
 
 @pytest.mark.asyncio
-async def test_list_rasa_interactions_with_filters(
+async def test_list_interactions_with_filters(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that list RASA interactions respects filter parameters."""
+    """Test that list interactions respects filter parameters."""
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_rasa_interactions.return_value = InteractionListResponse(
+        mock_service.list_interactions.return_value = InteractionListResponse(
             items=[],
             total=0,
             offset=0,
@@ -421,217 +424,130 @@ async def test_list_rasa_interactions_with_filters(
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa?project_id={project_id}&status=completed&source=ROBOT")
+        response = await test_client.get(
+            f"/interactions?project_id={project_id}&status=completed&source=ROBOT&dialog_type=RASA"
+        )
 
         assert response.status_code == 200
-        call_kwargs = mock_service.list_rasa_interactions.call_args.kwargs
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
         assert call_kwargs["project_id"] == project_id
         assert call_kwargs["status"] == "completed"
         assert call_kwargs["source"] == SourceType.ROBOT
+        assert call_kwargs["dialog_type"] == DialogType.RASA
 
 
 @pytest.mark.asyncio
-async def test_get_rasa_interaction_returns_200(
+async def test_list_interactions_with_llm_specific_filters(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_rasa_interaction_detail_response: RasaInteractionDetailResponse,
 ) -> None:
-    """Test that get RASA interaction endpoint returns HTTP 200."""
+    """Test that list interactions respects LLM-specific filter parameters."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.return_value = mock_rasa_interaction_detail_response
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa/{mock_rasa_interaction_detail_response.id}")
+        response = await test_client.get("/interactions?is_autoban=true&is_autocensor=false")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_autoban"] is True
+        assert call_kwargs["is_autocensor"] is False
+
+
+# ==================== Get Interaction Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_returns_200_rasa(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction endpoint returns HTTP 200 for RASA interaction."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
 
         assert response.status_code == 200
 
 
 @pytest.mark.asyncio
-async def test_get_rasa_interaction_not_found_returns_404(
+async def test_get_interaction_returns_200_llm(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_llm_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction endpoint returns HTTP 200 for LLM interaction."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_llm_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_llm_interaction_detail_response.id}")
+
+        assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_not_found_returns_404(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that get RASA interaction returns 404 when not found."""
+    """Test that get interaction returns 404 when not found."""
     from app.services.interaction import InteractionNotFoundError
 
     interaction_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.side_effect = InteractionNotFoundError(interaction_id, DialogType.RASA)
+        mock_service.get_interaction.side_effect = InteractionNotFoundError(interaction_id)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa/{interaction_id}")
+        response = await test_client.get(f"/interactions/{interaction_id}")
 
         assert response.status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_get_rasa_interaction_response_contains_rasa_meta(
+async def test_get_interaction_response_contains_rasa_meta(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_rasa_interaction_detail_response: RasaInteractionDetailResponse,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
 ) -> None:
-    """Test that get RASA interaction response contains rasa_meta."""
+    """Test that get interaction response contains rasa_meta for RASA interaction."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.return_value = mock_rasa_interaction_detail_response
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa/{mock_rasa_interaction_detail_response.id}")
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
         data = response.json()
 
         assert "rasa_meta" in data
         assert data["rasa_meta"] is not None
 
 
-# ==================== LLM Interactions Tests ====================
-
-
 @pytest.mark.asyncio
-async def test_list_llm_interactions_returns_200(
+async def test_get_interaction_response_contains_llm_meta(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
+    mock_llm_interaction_detail_response: InteractionDetailResponse,
 ) -> None:
-    """Test that list LLM interactions endpoint returns HTTP 200."""
+    """Test that get interaction response contains llm_meta for LLM interaction."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_llm_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
+        mock_service.get_interaction.return_value = mock_llm_interaction_detail_response
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions/llm")
-
-        assert response.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_list_llm_interactions_response_structure(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that list LLM interactions response has correct structure."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_llm_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions/llm")
-        data = response.json()
-
-        assert "items" in data
-        assert "total" in data
-        assert "offset" in data
-        assert "limit" in data
-
-
-@pytest.mark.asyncio
-async def test_list_llm_interactions_with_pagination(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that list LLM interactions respects pagination parameters."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_llm_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=10,
-            limit=5,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions/llm?offset=10&limit=5")
-
-        assert response.status_code == 200
-        mock_service.list_llm_interactions.assert_called_once()
-        call_kwargs = mock_service.list_llm_interactions.call_args.kwargs
-        assert call_kwargs["offset"] == 10
-        assert call_kwargs["limit"] == 5
-
-
-@pytest.mark.asyncio
-async def test_list_llm_interactions_with_llm_specific_filters(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that list LLM interactions respects LLM-specific filter parameters."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_llm_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions/llm?is_autoban=true&is_autocensor=false")
-
-        assert response.status_code == 200
-        call_kwargs = mock_service.list_llm_interactions.call_args.kwargs
-        assert call_kwargs["is_autoban"] is True
-        assert call_kwargs["is_autocensor"] is False
-
-
-@pytest.mark.asyncio
-async def test_get_llm_interaction_returns_200(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_llm_interaction_detail_response: LlmInteractionDetailResponse,
-) -> None:
-    """Test that get LLM interaction endpoint returns HTTP 200."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.get_llm_interaction.return_value = mock_llm_interaction_detail_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get(f"/interactions/llm/{mock_llm_interaction_detail_response.id}")
-
-        assert response.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_get_llm_interaction_not_found_returns_404(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that get LLM interaction returns 404 when not found."""
-    from app.services.interaction import InteractionNotFoundError
-
-    interaction_id = uuid4()
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.get_llm_interaction.side_effect = InteractionNotFoundError(interaction_id, DialogType.LLM)
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get(f"/interactions/llm/{interaction_id}")
-
-        assert response.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_get_llm_interaction_response_contains_llm_meta(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_llm_interaction_detail_response: LlmInteractionDetailResponse,
-) -> None:
-    """Test that get LLM interaction response contains llm_meta."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.get_llm_interaction.return_value = mock_llm_interaction_detail_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get(f"/interactions/llm/{mock_llm_interaction_detail_response.id}")
+        response = await test_client.get(f"/interactions/{mock_llm_interaction_detail_response.id}")
         data = response.json()
 
         assert "llm_meta" in data
@@ -644,18 +560,18 @@ async def test_get_llm_interaction_response_contains_llm_meta(
 
 
 @pytest.mark.asyncio
-async def test_get_rasa_interaction_response_contains_deltam_meta(
+async def test_get_interaction_response_contains_deltam_meta(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_rasa_interaction_with_deltam_meta: RasaInteractionDetailResponse,
+    mock_rasa_interaction_with_deltam_meta: InteractionDetailResponse,
 ) -> None:
-    """Test that get RASA interaction response contains deltam_meta when project.crm is DELTAM."""
+    """Test that get interaction response contains deltam_meta when project.crm is DELTAM."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.return_value = mock_rasa_interaction_with_deltam_meta
+        mock_service.get_interaction.return_value = mock_rasa_interaction_with_deltam_meta
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa/{mock_rasa_interaction_with_deltam_meta.id}")
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_with_deltam_meta.id}")
         data = response.json()
 
         assert "deltam_meta" in data
@@ -667,18 +583,18 @@ async def test_get_rasa_interaction_response_contains_deltam_meta(
 
 
 @pytest.mark.asyncio
-async def test_get_llm_interaction_response_contains_genesys_meta(
+async def test_get_interaction_response_contains_genesys_meta(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_llm_interaction_with_genesys_meta: LlmInteractionDetailResponse,
+    mock_llm_interaction_with_genesys_meta: InteractionDetailResponse,
 ) -> None:
-    """Test that get LLM interaction response contains genesys_meta when project.crm is GENESYS."""
+    """Test that get interaction response contains genesys_meta when project.crm is GENESYS."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_llm_interaction.return_value = mock_llm_interaction_with_genesys_meta
+        mock_service.get_interaction.return_value = mock_llm_interaction_with_genesys_meta
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/llm/{mock_llm_interaction_with_genesys_meta.id}")
+        response = await test_client.get(f"/interactions/{mock_llm_interaction_with_genesys_meta.id}")
         data = response.json()
 
         assert "genesys_meta" in data
@@ -690,53 +606,55 @@ async def test_get_llm_interaction_response_contains_genesys_meta(
 
 
 @pytest.mark.asyncio
-async def test_get_rasa_interaction_response_crm_meta_fields_present(
+async def test_get_interaction_response_crm_meta_fields_present_rasa(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_rasa_interaction_detail_response: RasaInteractionDetailResponse,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
 ) -> None:
-    """Test that get RASA interaction response always includes CRM meta fields (even if null)."""
+    """Test that get interaction response always includes CRM meta fields (even if null)."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.return_value = mock_rasa_interaction_detail_response
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa/{mock_rasa_interaction_detail_response.id}")
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
         data = response.json()
 
-        # Both CRM meta fields should be present in response schema
         assert "deltam_meta" in data
         assert "genesys_meta" in data
+        assert "rasa_meta" in data
+        assert "llm_meta" in data
 
 
 @pytest.mark.asyncio
-async def test_get_llm_interaction_response_crm_meta_fields_present(
+async def test_get_interaction_response_crm_meta_fields_present_llm(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_llm_interaction_detail_response: LlmInteractionDetailResponse,
+    mock_llm_interaction_detail_response: InteractionDetailResponse,
 ) -> None:
     """Test that get LLM interaction response always includes CRM meta fields (even if null)."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_llm_interaction.return_value = mock_llm_interaction_detail_response
+        mock_service.get_interaction.return_value = mock_llm_interaction_detail_response
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/llm/{mock_llm_interaction_detail_response.id}")
+        response = await test_client.get(f"/interactions/{mock_llm_interaction_detail_response.id}")
         data = response.json()
 
-        # Both CRM meta fields should be present in response schema
         assert "deltam_meta" in data
         assert "genesys_meta" in data
+        assert "rasa_meta" in data
+        assert "llm_meta" in data
 
 
 # ==================== Message aiph_message_id Tests ====================
 
 
 @pytest.mark.asyncio
-async def test_get_rasa_interaction_response_includes_message_aiph_message_id(
+async def test_get_interaction_response_includes_message_aiph_message_id(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_rasa_interaction_detail_response: RasaInteractionDetailResponse,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
 ) -> None:
     """Test that message objects in interaction detail include aiph_message_id when present."""
     msg_uuid = uuid4()
@@ -753,13 +671,13 @@ async def test_get_rasa_interaction_response_includes_message_aiph_message_id(
             rating=None,
         ).model_dump(),
     ]
-    response_with_messages = RasaInteractionDetailResponse(**base_data)
+    response_with_messages = InteractionDetailResponse(**base_data)
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.get_rasa_interaction.return_value = response_with_messages
+        mock_service.get_interaction.return_value = response_with_messages
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions/rasa/{response_with_messages.id}")
+        response = await test_client.get(f"/interactions/{response_with_messages.id}")
         data = response.json()
 
         assert response.status_code == 200
