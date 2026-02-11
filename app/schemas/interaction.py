@@ -67,6 +67,7 @@ class MessageResponse(BaseModel):
     """Message response schema."""
 
     id: int = Field(..., description="Message unique identifier")
+    aiph_message_id: UUID | None = Field(default=None, description="AIPH message UUID identifier")
     message_time: datetime = Field(..., description="Message timestamp")
     role: SpeakerRole | None = Field(default=None, description="Speaker role")
     content: str | None = Field(default=None, description="Message content")

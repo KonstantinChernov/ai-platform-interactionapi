@@ -158,6 +158,7 @@ Table interaction {
 Table message {
   id bigint [pk, increment]
   interaction_id uuid [not null, ref: > interaction.id]
+  aiph_message_id uuid
   message_time timestamptz [not null, default: `now()`]
   role speaker_role
   content text
@@ -171,6 +172,7 @@ Table message {
     interaction_id [name: 'ix_message_interaction_id']
     message_time [name: 'ix_message_message_time']
     (interaction_id, message_time) [name: 'ix_message_interaction_time']
+    aiph_message_id [name: 'ix_message_aiph_message_id']
   }
 }
 

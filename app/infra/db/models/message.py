@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import BigInteger, Enum, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
@@ -22,6 +23,7 @@ class Message(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     interaction_id: Mapped[UUID] = mapped_column(ForeignKey("interaction.id"), nullable=False)
+    aiph_message_id: Mapped[UUID | None] = mapped_column(PG_UUID(as_uuid=True), nullable=True)
     message_time: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
     role: Mapped[SpeakerRole | None] = mapped_column(Enum(SpeakerRole, name="speaker_role"))
     content: Mapped[str | None] = mapped_column(Text)
@@ -38,4 +40,5 @@ class Message(Base):
         Index("ix_message_interaction_id", "interaction_id"),
         Index("ix_message_message_time", "message_time"),
         Index("ix_message_interaction_time", "interaction_id", "message_time"),
+        Index("ix_message_aiph_message_id", "aiph_message_id"),
     )

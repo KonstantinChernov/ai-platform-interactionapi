@@ -65,6 +65,8 @@ async def list_rasa_interactions(
     response_model=RasaInteractionDetailResponse,
     responses={
         200: {"description": "RASA interaction details", "model": RasaInteractionDetailResponse},
+        400: {"description": "Validation error", "model": ErrorResponse},
+        401: {"description": "Unauthorized", "model": ErrorResponse},
         404: {"description": "Interaction not found", "model": ErrorResponse},
     },
     summary="Get RASA Interaction",
@@ -136,6 +138,8 @@ async def list_llm_interactions(
     response_model=LlmInteractionDetailResponse,
     responses={
         200: {"description": "LLM interaction details", "model": LlmInteractionDetailResponse},
+        400: {"description": "Validation error", "model": ErrorResponse},
+        401: {"description": "Unauthorized", "model": ErrorResponse},
         404: {"description": "Interaction not found", "model": ErrorResponse},
     },
     summary="Get LLM Interaction",

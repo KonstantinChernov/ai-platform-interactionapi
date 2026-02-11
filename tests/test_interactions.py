@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
-from app.infra.db.models.enums import DialogType, EntityType, SourceType
+from app.infra.db.models.enums import DialogType, EntityType, SourceType, SpeakerRole
 from app.main import app
 from app.schemas.interaction import (
     ChannelShortResponse,
@@ -20,6 +20,7 @@ from app.schemas.interaction import (
     InteractionShortResponse,
     LlmInteractionDetailResponse,
     LlmMetaResponse,
+    MessageResponse,
     ProjectShortResponse,
     RasaInteractionDetailResponse,
     RasaMetaResponse,
@@ -726,3 +727,42 @@ async def test_get_llm_interaction_response_crm_meta_fields_present(
         # Both CRM meta fields should be present in response schema
         assert "deltam_meta" in data
         assert "genesys_meta" in data
+
+
+# ==================== Message aiph_message_id Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_get_rasa_interaction_response_includes_message_aiph_message_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: RasaInteractionDetailResponse,
+) -> None:
+    """Test that message objects in interaction detail include aiph_message_id when present."""
+    msg_uuid = uuid4()
+    base_data = mock_rasa_interaction_detail_response.model_dump()
+    base_data["messages"] = [
+        MessageResponse(
+            id=1,
+            aiph_message_id=msg_uuid,
+            message_time=datetime(2024, 1, 1, 10, 1, 0),
+            role=SpeakerRole.USER,
+            content="Hello",
+            meta_data=None,
+            feedback=None,
+            rating=None,
+        ).model_dump(),
+    ]
+    response_with_messages = RasaInteractionDetailResponse(**base_data)
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_rasa_interaction.return_value = response_with_messages
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/rasa/{response_with_messages.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "messages" in data
+        assert len(data["messages"]) == 1
+        assert data["messages"][0]["aiph_message_id"] == str(msg_uuid)
