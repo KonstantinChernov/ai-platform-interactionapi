@@ -28,11 +28,11 @@ class RasaInteractionFilterParams(InteractionFilterParams):
     pass
 
 
-class LlmInteractionFilterParams(InteractionFilterParams):
-    """Filter parameters for LLM interaction queries."""
+class InteractionFilterParamsFull(InteractionFilterParams):
+    """Filter parameters for unified interaction queries (RASA + LLM)."""
 
-    is_autoban: bool | None = Field(default=None, description="Filter by autoban flag")
-    is_autocensor: bool | None = Field(default=None, description="Filter by autocensor flag")
+    is_autoban: bool | None = Field(default=None, description="Filter by autoban flag (LLM only)")
+    is_autocensor: bool | None = Field(default=None, description="Filter by autocensor flag (LLM only)")
 
 
 class InteractionShortResponse(BaseModel):
@@ -256,3 +256,10 @@ class LlmInteractionDetailResponse(InteractionBaseDetailResponse):
     """Full LLM interaction detail response."""
 
     llm_meta: LlmMetaResponse | None = Field(default=None, description="LLM metadata")
+
+
+class InteractionDetailResponse(InteractionBaseDetailResponse):
+    """Unified interaction detail response (RASA or LLM; metas loaded based on project)."""
+
+    rasa_meta: RasaMetaResponse | None = Field(default=None, description="RASA metadata (when project.dialog_type=RASA)")
+    llm_meta: LlmMetaResponse | None = Field(default=None, description="LLM metadata (when project.dialog_type=LLM)")
