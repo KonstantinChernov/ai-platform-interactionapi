@@ -8,7 +8,7 @@ from sqlalchemy import Boolean, Enum, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
-from app.infra.db.models.enums import CrmType
+from app.infra.db.models.enums import CrmType, DialogType
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -26,6 +26,7 @@ class Project(Base):
     archived: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("project.id"))
     crm: Mapped[CrmType | None] = mapped_column(Enum(CrmType, name="crm_type"))
+    dialog_type: Mapped[DialogType | None] = mapped_column(Enum(DialogType, name="dialog_type"))
     created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())
 
@@ -42,4 +43,5 @@ class Project(Base):
         Index("ix_project_archived", "archived"),
         Index("ix_project_name", "name"),
         Index("ix_project_crm", "crm"),
+        Index("ix_project_dialog_type", "dialog_type"),
     )

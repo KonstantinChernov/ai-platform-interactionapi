@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
-from app.infra.db.models.enums import CrmType, DialogType, EntityType, SourceType
+from app.infra.db.models.enums import CrmType, EntityType, SourceType
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -32,7 +32,6 @@ class Interaction(Base):
     # Type fields
     type: Mapped[EntityType] = mapped_column(Enum(EntityType, name="entity_type"), nullable=False)
     source: Mapped[SourceType] = mapped_column(Enum(SourceType, name="source_type"), nullable=False)
-    dialog_type: Mapped[DialogType | None] = mapped_column(Enum(DialogType, name="dialog_type"))
     crm_type: Mapped[CrmType | None] = mapped_column(Enum(CrmType, name="crm_type"))
 
     # Foreign keys

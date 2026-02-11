@@ -49,6 +49,7 @@ Table project {
   archived boolean [not null, default: false]
   parent_id uuid [ref: > project.id]
   crm crm_type
+  dialog_type dialog_type
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
 
@@ -57,6 +58,7 @@ Table project {
     archived [name: 'ix_project_archived']
     name [name: 'ix_project_name']
     crm [name: 'ix_project_crm']
+    dialog_type [name: 'ix_project_dialog_type']
   }
 }
 
@@ -89,7 +91,6 @@ Table interaction {
 
   type entity_type [not null]
   source source_type [not null]
-  dialog_type dialog_type
   crm_type crm_type
 
   project_id uuid [not null, ref: > project.id]

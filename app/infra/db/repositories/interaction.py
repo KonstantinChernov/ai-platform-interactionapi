@@ -13,6 +13,7 @@ from app.infra.db.models.enums import DialogType, SourceType
 if TYPE_CHECKING:
     from app.infra.db.models.interaction import Interaction
     from app.infra.db.models.llm_meta import LlmMeta
+    from app.infra.db.models.project import Project
 
 
 class InteractionRepository:
@@ -33,6 +34,12 @@ class InteractionRepository:
 
         return LlmMeta
 
+    def _get_project_model(self) -> type["Project"]:
+        """Lazy import Project model."""
+        from app.infra.db.models.project import Project
+
+        return Project
+
     async def get_by_id_with_details(
         self,
         interaction_id: UUID,
@@ -40,11 +47,13 @@ class InteractionRepository:
     ) -> "Interaction | None":
         """Get interaction by ID with all related data for detail view."""
         model = self._get_model()
+        project_model = self._get_project_model()
 
         query: Any = (
             select(model)
+            .join(project_model, model.project_id == project_model.id)
             .where(model.id == interaction_id)
-            .where(model.dialog_type == dialog_type)
+            .where(project_model.dialog_type == dialog_type)
             .options(
                 joinedload(model.project),
                 joinedload(model.channel),
@@ -82,7 +91,13 @@ class InteractionRepository:
     ) -> "list[Interaction]":
         """Get paginated list of interactions with filters."""
         model = self._get_model()
-        query: Any = select(model).where(model.dialog_type == dialog_type).order_by(model.start_time.desc())
+        project_model = self._get_project_model()
+        query: Any = (
+            select(model)
+            .join(project_model, model.project_id == project_model.id)
+            .where(project_model.dialog_type == dialog_type)
+            .order_by(model.start_time.desc())
+        )
 
         # Apply common filters
         if project_id is not None:
@@ -131,7 +146,13 @@ class InteractionRepository:
     ) -> int:
         """Get total count of interactions with filters."""
         model = self._get_model()
-        query: Any = select(func.count()).select_from(model).where(model.dialog_type == dialog_type)
+        project_model = self._get_project_model()
+        query: Any = (
+            select(func.count())
+            .select_from(model)
+            .join(project_model, model.project_id == project_model.id)
+            .where(project_model.dialog_type == dialog_type)
+        )
 
         # Apply common filters
         if project_id is not None:

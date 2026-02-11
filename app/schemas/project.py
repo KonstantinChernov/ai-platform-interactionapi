@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.infra.db.models.enums import CrmType
+from app.infra.db.models.enums import CrmType, DialogType
 
 
 class ProjectBase(BaseModel):
@@ -16,6 +16,7 @@ class ProjectBase(BaseModel):
     archived: bool = Field(default=False, description="Whether the project is archived")
     parent_id: UUID | None = Field(default=None, description="Parent project ID for hierarchy")
     crm: CrmType | None = Field(default=None, description="CRM type (DELTAM/GENESYS)")
+    dialog_type: DialogType | None = Field(default=None, description="Dialog type (RASA/LLM)")
 
 
 class ProjectCreate(ProjectBase):
@@ -32,6 +33,7 @@ class ProjectUpdate(BaseModel):
     archived: bool | None = Field(default=None, description="Whether the project is archived")
     parent_id: UUID | None = Field(default=None, description="Parent project ID for hierarchy")
     crm: CrmType | None = Field(default=None, description="CRM type (DELTAM/GENESYS)")
+    dialog_type: DialogType | None = Field(default=None, description="Dialog type (RASA/LLM)")
 
 
 class ProjectResponse(ProjectBase):
