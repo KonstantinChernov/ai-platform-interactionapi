@@ -1,14 +1,14 @@
 """Interaction repository for database operations."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.infra.db.models.enums import CrmType, DialogType, SourceType
+from app.infra.db.models.enums import DialogType, SourceType
 
 if TYPE_CHECKING:
     from app.infra.db.models.interaction import Interaction
@@ -45,7 +45,9 @@ class InteractionRepository:
         model = self._get_model()
         project_model = self._get_project_model()
 
-        # First load interaction with project, channel, messages, quality_control (no metas)
+        # Single query: load interaction + project + channel + messages + quality_control + all metas.
+        # (Async SQLAlchemy disables lazy loading; conditional meta loading caused MissingGreenlet.
+        # Service layer uses only metas matching project.dialog_type and project.crm.)
         query: Any = (
             select(model)
             .join(project_model, model.project_id == project_model.id)
@@ -55,39 +57,14 @@ class InteractionRepository:
                 joinedload(model.channel),
                 joinedload(model.quality_control),
                 selectinload(model.messages),
+                joinedload(model.rasa_meta),
+                joinedload(model.llm_meta),
+                joinedload(model.deltam_meta),
+                joinedload(model.genesys_meta),
             )
         )
         result: Any = await self._session.execute(query)
-        row: Interaction | None = result.unique().scalar_one_or_none()
-        if row is None:
-            return None
-
-        # Load only necessary metas based on project.dialog_type and project.crm
-        proj = row.project
-        opts: list[Any] = []
-        if proj.dialog_type == DialogType.RASA:
-            opts.append(joinedload(model.rasa_meta))
-        elif proj.dialog_type == DialogType.LLM:
-            opts.append(joinedload(model.llm_meta))
-        if proj.crm == CrmType.DELTAM:
-            opts.append(joinedload(model.deltam_meta))
-        elif proj.crm == CrmType.GENESYS:
-            opts.append(joinedload(model.genesys_meta))
-
-        if opts:
-            reload_query = (
-                select(model)
-                .where(model.id == interaction_id)
-                .options(*opts)
-            )
-            reload_result = await self._session.execute(reload_query)
-            reload_row = reload_result.unique().scalar_one_or_none()
-            if reload_row:
-                row.deltam_meta = reload_row.deltam_meta
-                row.genesys_meta = reload_row.genesys_meta
-                row.rasa_meta = reload_row.rasa_meta
-                row.llm_meta = reload_row.llm_meta
-        return row
+        return cast("Interaction | None", result.unique().scalar_one_or_none())
 
     async def get_list(
         self,
