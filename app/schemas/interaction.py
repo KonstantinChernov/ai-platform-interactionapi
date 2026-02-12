@@ -204,9 +204,9 @@ class InteractionBaseDetailResponse(BaseModel):
     aiph_channel: str | None = Field(default=None, description="AIPH channel")
 
     status: str | None = Field(default=None, description="Interaction status")
-    meta_data: dict[str, Any] | None = Field(default=None, description="Metadata")
-    metric_steps: dict[str, Any] | None = Field(default=None, description="Metric steps")
-    events: dict[str, Any] | None = Field(default=None, description="Events")
+    meta_data: list[Any] | dict[str, Any] | None = Field(default=None, description="Metadata")
+    metric_steps: list[Any] | dict[str, Any] | None = Field(default=None, description="Metric steps")
+    events: list[Any] | dict[str, Any] | None = Field(default=None, description="Events")
 
     start_time: datetime | None = Field(default=None, description="Start time")
     end_time: datetime | None = Field(default=None, description="End time")
