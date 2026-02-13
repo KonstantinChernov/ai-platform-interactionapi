@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -52,8 +52,8 @@ class Interaction(Base):
     events: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     # Timing
-    start_time: Mapped[datetime | None] = mapped_column()
-    end_time: Mapped[datetime | None] = mapped_column()
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    end_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     # Call details
     audio_url: Mapped[str | None] = mapped_column(String(500))
@@ -77,14 +77,14 @@ class Interaction(Base):
     error_message: Mapped[str | None] = mapped_column(String(500))
 
     # Timestamps
-    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
     # Feedback fields
     rating: Mapped[str | None] = mapped_column(String(10))
     feedback: Mapped[str | None] = mapped_column(Text)
-    feedback_created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
-    feedback_updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
+    feedback_created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    feedback_updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
     # Relationships
     project: Mapped["Project"] = relationship("Project", back_populates="interactions")

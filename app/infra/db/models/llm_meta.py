@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Index, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
@@ -22,8 +22,8 @@ class LlmMeta(Base):
     interaction_id: Mapped[UUID] = mapped_column(ForeignKey("interaction.id"), nullable=False, unique=True)
     is_autoban: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_autocensor: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    created_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(nullable=False, server_default=func.now(), onupdate=func.now())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
 
     # Relationships
     interaction: Mapped["Interaction"] = relationship("Interaction", back_populates="llm_meta")

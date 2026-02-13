@@ -37,7 +37,7 @@ async def list_interactions(
     phone_number: str | None = Query(default=None, max_length=50, description="Filter by phone number (exact match)"),
     status: str | None = Query(default=None, max_length=50, description="Filter by status"),
     source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
-    result_call: str | None = Query(default=None, description="Filter by result_call (partial match)"),
+    result_call: str | None = Query(default=None, max_length=255, description="Filter by result_call (partial match)"),
     is_autoban: bool | None = Query(default=None, description="Filter by autoban flag (LLM only)"),
     is_autocensor: bool | None = Query(default=None, description="Filter by autocensor flag (LLM only)"),
 ) -> InteractionListResponse:

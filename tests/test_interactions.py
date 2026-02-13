@@ -1,7 +1,7 @@
 """Tests for Interactions API endpoints."""
 
 from collections.abc import AsyncGenerator
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -434,6 +434,83 @@ async def test_list_interactions_with_filters(
         assert call_kwargs["status"] == "completed"
         assert call_kwargs["source"] == SourceType.ROBOT
         assert call_kwargs["dialog_type"] == DialogType.RASA
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_tz_aware_date_filters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts timezone-aware ISO 8601 date filters (Z suffix).
+
+    Regression test for: asyncpg.DataError 'can't subtract offset-naive and offset-aware datetimes'.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(
+            "/interactions?start_date=2026-01-13T20:00:00.000Z&end_date=2026-01-14T20:00:00.000Z"
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["start_date"] == datetime(2026, 1, 13, 20, 0, 0, tzinfo=UTC)
+        assert call_kwargs["end_date"] == datetime(2026, 1, 14, 20, 0, 0, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_all_filters_forwarded(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that ALL filter parameters are correctly parsed and forwarded to service."""
+    project_id = uuid4()
+    channel_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(
+            "/interactions"
+            f"?project_id={project_id}"
+            f"&channel_id={channel_id}"
+            "&dialog_type=RASA"
+            "&start_date=2026-01-13T20:00:00.000Z"
+            "&end_date=2026-01-14T20:00:00.000Z"
+            "&phone_number=%2B1234567890"
+            "&status=completed"
+            "&source=ROBOT"
+            "&result_call=success"
+            "&offset=5"
+            "&limit=10"
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["project_id"] == project_id
+        assert call_kwargs["channel_id"] == channel_id
+        assert call_kwargs["dialog_type"] == DialogType.RASA
+        assert call_kwargs["start_date"] == datetime(2026, 1, 13, 20, 0, 0, tzinfo=UTC)
+        assert call_kwargs["end_date"] == datetime(2026, 1, 14, 20, 0, 0, tzinfo=UTC)
+        assert call_kwargs["phone_number"] == "+1234567890"
+        assert call_kwargs["status"] == "completed"
+        assert call_kwargs["source"] == SourceType.ROBOT
+        assert call_kwargs["result_call"] == "success"
+        assert call_kwargs["offset"] == 5
+        assert call_kwargs["limit"] == 10
 
 
 @pytest.mark.asyncio
