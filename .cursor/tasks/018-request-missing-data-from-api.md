@@ -3,7 +3,7 @@ Task 018 - Interactions API: Expose Missing Data
 Jira Ticket: https://spaceneobank.atlassian.net/browse/AIPL-152
 
 Goal
-Expose existing dialog_length (which maps to the duration field in the database), rating, feedback, is_empty, is_problem, and is_error fields in the Interactions API response for both listing and detail endpoints.
+Expose existing dialog_length , rating, feedback, is_empty, is_problem, and is_error fields in the Interactions API response for both listing and detail endpoints.
 
 Scope
 - The /interactions (listing) and /interactions/{id} (detail) API endpoints.
@@ -12,7 +12,7 @@ Scope
 - No database schema changes or Alembic migrations are required, as these fields already exist in the interaction table per docs/architecture/data-model.md and Jira comments.
 
 Requirements
-- Update Pydantic response schemas (e.g., app/api/schemas/interaction.py) to include dialog_length (mapped from duration), rating, feedback, is_empty, is_problem, and is_error.
+- Update Pydantic response schemas (e.g., app/api/schemas/interaction.py) to include dialog_length, rating, feedback, is_empty, is_problem, and is_error.
 - Modify the service layer (e.g., app/services/interaction.py) to retrieve these fields from the interaction table and map them correctly to the API response DTOs.
 - Ensure the API endpoints (app/api/routes/interaction.py) correctly return these fields in their responses for both listing and detail views.
 - Adhere to docs/adr/0003-validation-and-error-policy.md for Pydantic schema usage.
