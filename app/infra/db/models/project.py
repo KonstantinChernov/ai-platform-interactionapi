@@ -28,7 +28,9 @@ class Project(Base):
     crm: Mapped[CrmType | None] = mapped_column(Enum(CrmType, name="crm_type"))
     dialog_type: Mapped[DialogType | None] = mapped_column(Enum(DialogType, name="dialog_type"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
 
     # Self-referential relationship for hierarchy
     parent: Mapped["Project | None"] = relationship("Project", remote_side=[id], back_populates="children")

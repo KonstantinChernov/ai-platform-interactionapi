@@ -24,7 +24,9 @@ class DeltamMeta(Base):
     loan_name: Mapped[str | None] = mapped_column(String(255))
     loan_sum: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
 
     # Relationships
     interaction: Mapped["Interaction"] = relationship("Interaction", back_populates="deltam_meta")

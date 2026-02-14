@@ -12,10 +12,11 @@ variables:
   POETRY_VIRTUALENVS_IN_PROJECT: "true"
 
 stages:
-  # - lint
-  # - test
+  - lint
+  - test
   - build
   - deploy
+  # - tag
 
 # ------------------------------------------------------------------------------
 # Templates
@@ -33,54 +34,54 @@ stages:
       - .venv
   interruptible: true
 
-# # ------------------------------------------------------------------------------
-# # Lint Stage
-# # ------------------------------------------------------------------------------
-# Lint:
-#   extends: .python-base
-#   stage: lint
-#   script:
-#     - echo "Running ruff linter..."
-#     - poetry run ruff check .
-#     - echo "Checking ruff formatting..."
-#     - poetry run ruff format --check .
-#   allow_failure: false
+# ------------------------------------------------------------------------------
+# Lint Stage
+# ------------------------------------------------------------------------------
+Lint:
+  extends: .python-base
+  stage: lint
+  script:
+    - echo "Running ruff linter..."
+    - poetry run ruff check .
+    - echo "Checking ruff formatting..."
+    - poetry run ruff format --check .
+  allow_failure: false
 
-# Type Check:
-#   extends: .python-base
-#   stage: lint
-#   script:
-#     - echo "Running mypy type checker..."
-#     - poetry run mypy --package app --package tests
-#   allow_failure: false
+Type Check:
+  extends: .python-base
+  stage: lint
+  script:
+    - echo "Running mypy type checker..."
+    - poetry run mypy --package app --package tests
+  allow_failure: false
 
-# # ------------------------------------------------------------------------------
-# # Test Stage
-# # ------------------------------------------------------------------------------
-# Test:
-#   extends: .python-base
-#   stage: test
-#   variables:
-#     # Disable .env file loading for tests
-#     DATABASE_URL: "postgresql+asyncpg://user:password@localhost:5432/testdb"
-#     DEBUG: "false"
-#   script:
-#     - echo "Running tests with coverage..."
-#     - poetry run pytest --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:coverage_html --junitxml=report.xml
-#   coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
-#   artifacts:
-#     when: always
-#     paths:
-#       - coverage.xml
-#       - coverage_html/
-#       - report.xml
-#     reports:
-#       junit: report.xml
-#       coverage_report:
-#         coverage_format: cobertura
-#         path: coverage.xml
-#     expire_in: 30 days
-#   allow_failure: false
+# ------------------------------------------------------------------------------
+# Test Stage
+# ------------------------------------------------------------------------------
+Test:
+  extends: .python-base
+  stage: test
+  variables:
+    # Disable .env file loading for tests
+    DATABASE_URL: "postgresql+asyncpg://user:password@localhost:5432/testdb"
+    DEBUG: "false"
+  script:
+    - echo "Running tests with coverage..."
+    - poetry run pytest --cov=app --cov-report=term-missing --cov-report=xml:coverage.xml --cov-report=html:coverage_html --junitxml=report.xml
+  coverage: '/(?i)total.*? (100(?:\.0+)?\%|[1-9]?\d(?:\.\d+)?\%)$/'
+  artifacts:
+    when: always
+    paths:
+      - coverage.xml
+      - coverage_html/
+      - report.xml
+    reports:
+      junit: report.xml
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+    expire_in: 30 days
+  allow_failure: false
 
 # ------------------------------------------------------------------------------
 # Build Stage
@@ -101,10 +102,12 @@ Build:
       --dockerfile "Dockerfile"
       --registry-mirror "${CI_REGISTRY}"
   interruptible: true
-  # needs:
-  #   - Lint
-  #   - Type Check
-  #   - Test
+  needs:
+    - Lint
+    - Type Check
+    - Test
+  only:
+    - main
 
 # ------------------------------------------------------------------------------
 # Deploy Stage
@@ -134,4 +137,44 @@ Deploy:
     name: "aiphoria-test"
   only:
     - main
+
+# # ------------------------------------------------------------------------------
+# # Tag Stage
+# # ------------------------------------------------------------------------------
+# Tag Release:
+#   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.20
+#   stage: tag
+#   needs:
+#     - Deploy
+#   before_script:
+#     - apk add --no-cache curl jq
+#   script:
+#     - |
+#       # Fetch the latest tag sorted by semantic version (descending)
+#       LATEST_TAG=$(curl -sf --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+#         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags?order_by=version&sort=desc&per_page=1" \
+#         | jq -r '.[0].name // empty')
+#
+#       if [ -z "$LATEST_TAG" ]; then
+#         NEW_TAG="v1.0"
+#       else
+#         MAJOR=$(echo "$LATEST_TAG" | sed 's/^v//' | cut -d. -f1)
+#         MINOR=$(echo "$LATEST_TAG" | sed 's/^v//' | cut -d. -f2)
+#         NEW_MINOR=$((MINOR + 1))
+#         NEW_TAG="v${MAJOR}.${NEW_MINOR}"
+#       fi
+#
+#       echo "Previous tag: ${LATEST_TAG:-none}"
+#       echo "Creating tag:  ${NEW_TAG}"
+#
+#       RESPONSE=$(curl -sf --request POST \
+#         --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+#         --header "Content-Type: application/json" \
+#         --data "{\"tag_name\": \"${NEW_TAG}\", \"ref\": \"${CI_COMMIT_SHA}\", \"message\": \"Release ${NEW_TAG}\"}" \
+#         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
+#
+#       echo "$RESPONSE" | jq '{name: .name, target: .target, message: .message}'
+#       echo "Tag ${NEW_TAG} created successfully"
+#   only:
+#     - main
 
