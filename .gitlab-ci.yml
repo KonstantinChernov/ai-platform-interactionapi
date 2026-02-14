@@ -16,7 +16,7 @@ stages:
   - test
   - build
   - deploy
-  - tag
+  # - tag
 
 # ------------------------------------------------------------------------------
 # Templates
@@ -138,43 +138,43 @@ Deploy:
   only:
     - main
 
-# ------------------------------------------------------------------------------
-# Tag Stage
-# ------------------------------------------------------------------------------
-Tag Release:
-  image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.20
-  stage: tag
-  needs:
-    - Deploy
-  before_script:
-    - apk add --no-cache curl jq
-  script:
-    - |
-      # Fetch the latest tag sorted by semantic version (descending)
-      LATEST_TAG=$(curl -sf --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags?order_by=version&sort=desc&per_page=1" \
-        | jq -r '.[0].name // empty')
-
-      if [ -z "$LATEST_TAG" ]; then
-        NEW_TAG="v1.0"
-      else
-        MAJOR=$(echo "$LATEST_TAG" | sed 's/^v//' | cut -d. -f1)
-        MINOR=$(echo "$LATEST_TAG" | sed 's/^v//' | cut -d. -f2)
-        NEW_MINOR=$((MINOR + 1))
-        NEW_TAG="v${MAJOR}.${NEW_MINOR}"
-      fi
-
-      echo "Previous tag: ${LATEST_TAG:-none}"
-      echo "Creating tag:  ${NEW_TAG}"
-
-      RESPONSE=$(curl -sf --request POST \
-        --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
-        --header "Content-Type: application/json" \
-        --data "{\"tag_name\": \"${NEW_TAG}\", \"ref\": \"${CI_COMMIT_SHA}\", \"message\": \"Release ${NEW_TAG}\"}" \
-        "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
-
-      echo "$RESPONSE" | jq '{name: .name, target: .target, message: .message}'
-      echo "Tag ${NEW_TAG} created successfully"
-  only:
-    - main
+# # ------------------------------------------------------------------------------
+# # Tag Stage
+# # ------------------------------------------------------------------------------
+# Tag Release:
+#   image: ${CI_DEPENDENCY_PROXY_GROUP_IMAGE_PREFIX}/alpine:3.20
+#   stage: tag
+#   needs:
+#     - Deploy
+#   before_script:
+#     - apk add --no-cache curl jq
+#   script:
+#     - |
+#       # Fetch the latest tag sorted by semantic version (descending)
+#       LATEST_TAG=$(curl -sf --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+#         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags?order_by=version&sort=desc&per_page=1" \
+#         | jq -r '.[0].name // empty')
+#
+#       if [ -z "$LATEST_TAG" ]; then
+#         NEW_TAG="v1.0"
+#       else
+#         MAJOR=$(echo "$LATEST_TAG" | sed 's/^v//' | cut -d. -f1)
+#         MINOR=$(echo "$LATEST_TAG" | sed 's/^v//' | cut -d. -f2)
+#         NEW_MINOR=$((MINOR + 1))
+#         NEW_TAG="v${MAJOR}.${NEW_MINOR}"
+#       fi
+#
+#       echo "Previous tag: ${LATEST_TAG:-none}"
+#       echo "Creating tag:  ${NEW_TAG}"
+#
+#       RESPONSE=$(curl -sf --request POST \
+#         --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
+#         --header "Content-Type: application/json" \
+#         --data "{\"tag_name\": \"${NEW_TAG}\", \"ref\": \"${CI_COMMIT_SHA}\", \"message\": \"Release ${NEW_TAG}\"}" \
+#         "${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/repository/tags")
+#
+#       echo "$RESPONSE" | jq '{name: .name, target: .target, message: .message}'
+#       echo "Tag ${NEW_TAG} created successfully"
+#   only:
+#     - main
 
