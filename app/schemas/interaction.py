@@ -261,5 +261,7 @@ class LlmInteractionDetailResponse(InteractionBaseDetailResponse):
 class InteractionDetailResponse(InteractionBaseDetailResponse):
     """Unified interaction detail response (RASA or LLM; metas loaded based on project)."""
 
-    rasa_meta: RasaMetaResponse | None = Field(default=None, description="RASA metadata (when project.dialog_type=RASA)")
+    rasa_meta: RasaMetaResponse | None = Field(
+        default=None, description="RASA metadata (when project.dialog_type=RASA)"
+    )
     llm_meta: LlmMetaResponse | None = Field(default=None, description="LLM metadata (when project.dialog_type=LLM)")

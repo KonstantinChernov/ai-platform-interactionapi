@@ -86,9 +86,7 @@ class InteractionRepository:
         model = self._get_model()
         project_model = self._get_project_model()
         query: Any = (
-            select(model)
-            .join(project_model, model.project_id == project_model.id)
-            .order_by(model.start_time.desc())
+            select(model).join(project_model, model.project_id == project_model.id).order_by(model.start_time.desc())
         )
         if dialog_type is not None:
             query = query.where(project_model.dialog_type == dialog_type)
@@ -143,11 +141,7 @@ class InteractionRepository:
         """Get total count of interactions with filters."""
         model = self._get_model()
         project_model = self._get_project_model()
-        query: Any = (
-            select(func.count())
-            .select_from(model)
-            .join(project_model, model.project_id == project_model.id)
-        )
+        query: Any = select(func.count()).select_from(model).join(project_model, model.project_id == project_model.id)
         if dialog_type is not None:
             query = query.where(project_model.dialog_type == dialog_type)
 
