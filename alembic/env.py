@@ -1,13 +1,28 @@
 """Alembic environment configuration for async migrations."""
 
+# Ruff: this file intentionally mutates `sys.path` before importing `app.*`.
+# Without this, running Alembic from a non-repo cwd can fail with
+# `ModuleNotFoundError: No module named 'app'`.
+# See: https://docs.astral.sh/ruff/rules/module-import-not-at-top-of-file/
+# ruff: noqa: E402
+
 import asyncio
+import sys
 from logging.config import fileConfig
+from pathlib import Path
 
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+
+# Ensure repository root is on sys.path so `import app` works even when
+# Alembic is executed from a different working directory (common in CI/IDEs).
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 from app.config import settings
 from app.infra.db.base import Base
 

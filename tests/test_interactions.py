@@ -43,8 +43,14 @@ def mock_interaction_short_response() -> InteractionShortResponse:
         start_time=datetime(2024, 1, 1, 10, 0, 0),
         end_time=datetime(2024, 1, 1, 10, 5, 0),
         duration=300,
+        dialog_length=0,
         phone_number="+1234567890",
         result_call="success",
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
         project_id=uuid4(),
         channel_id=uuid4(),
         created_at=datetime(2024, 1, 1, 10, 0, 0),
@@ -514,6 +520,104 @@ async def test_list_interactions_all_filters_forwarded(
 
 
 @pytest.mark.asyncio
+async def test_list_interactions_phone_number_1111_returns_200(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filtering by phone_number=1111 returns 200, not 500.
+
+    Regression test for 500 error when phone_number filter value is '1111'.
+    """
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions", params={"phone_number": "1111"})
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["phone_number"] == "1111"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_phone_number_1111_forwarded_as_string(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that phone_number=1111 is forwarded to service as string, not int."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        await test_client.get("/interactions?phone_number=1111")
+
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["phone_number"] == "1111"
+        assert isinstance(call_kwargs["phone_number"], str)
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_by_phone_number_returns_matching_items(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filtering by phone_number returns only items with that phone number."""
+    project_id = uuid4()
+    channel_id = uuid4()
+    item_with_phone = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        status="completed",
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        duration=300,
+        dialog_length=0,
+        phone_number="1111",
+        result_call="success",
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        project_id=project_id,
+        channel_id=channel_id,
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item_with_phone],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions", params={"phone_number": "1111"})
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 1
+        assert len(data["items"]) == 1
+        assert data["items"][0]["phone_number"] == "1111"
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["phone_number"] == "1111"
+
+
+@pytest.mark.asyncio
 async def test_list_interactions_with_llm_specific_filters(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
@@ -572,6 +676,22 @@ async def test_get_interaction_returns_200_llm(
         response = await test_client.get(f"/interactions/{mock_llm_interaction_detail_response.id}")
 
         assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_invalid_uuid_1111_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that GET /interactions/1111 returns 400 (invalid UUID), not 500.
+
+    Regression: path param '1111' is not a valid UUID; should be validation error.
+    """
+    response = await test_client.get("/interactions/1111")
+    assert response.status_code == 400
+    data = response.json()
+    assert "error" in data
+    assert data["error"].get("code") == "VALIDATION_ERROR"
 
 
 @pytest.mark.asyncio
@@ -761,3 +881,107 @@ async def test_get_interaction_response_includes_message_aiph_message_id(
         assert "messages" in data
         assert len(data["messages"]) == 1
         assert data["messages"][0]["aiph_message_id"] == str(msg_uuid)
+
+
+# ==================== dialog_length Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_dialog_length(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes dialog_length field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "dialog_length" in data
+        assert data["dialog_length"] == 0
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_dialog_length(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions response includes dialog_length in items."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "items" in data
+        assert len(data["items"]) >= 1
+        assert "dialog_length" in data["items"][0]
+        assert data["items"][0]["dialog_length"] == 0
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_rating_feedback_and_flags(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions response includes rating, feedback, is_empty, is_problem, is_error in items."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "items" in data
+        assert len(data["items"]) >= 1
+        item = data["items"][0]
+        assert "rating" in item
+        assert item["rating"] is None
+        assert "feedback" in item
+        assert item["feedback"] is None
+        assert "is_empty" in item
+        assert item["is_empty"] is False
+        assert "is_problem" in item
+        assert item["is_problem"] is False
+        assert "is_error" in item
+        assert item["is_error"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_rating_feedback_and_flags(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes rating, feedback, is_empty, is_problem, is_error."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "rating" in data
+        assert data["rating"] is None
+        assert "feedback" in data
+        assert data["feedback"] is None
+        assert "is_empty" in data
+        assert data["is_empty"] is False
+        assert "is_problem" in data
+        assert data["is_problem"] is False
+        assert "is_error" in data
+        assert data["is_error"] is False
