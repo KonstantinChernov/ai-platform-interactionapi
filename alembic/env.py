@@ -1,5 +1,7 @@
 """Alembic environment configuration for async migrations."""
 
+import sys
+from pathlib import Path
 import asyncio
 from logging.config import fileConfig
 
@@ -8,6 +10,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+
+# Ensure repository root is on sys.path so `import app` works even when
+# Alembic is executed from a different working directory (common in CI/IDEs).
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 from app.config import settings
 from app.infra.db.base import Base
 
