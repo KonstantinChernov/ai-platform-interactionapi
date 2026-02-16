@@ -45,6 +45,7 @@ class InteractionShortResponse(BaseModel):
     start_time: datetime | None = Field(default=None, description="Start time")
     end_time: datetime | None = Field(default=None, description="End time")
     duration: int | None = Field(default=None, description="Duration in seconds")
+    dialog_length: int = Field(default=0, description="Number of messages in the dialog")
     phone_number: str | None = Field(default=None, description="Phone number")
     result_call: str | None = Field(default=None, description="Call result")
     project_id: UUID = Field(..., description="Project ID")
@@ -215,6 +216,7 @@ class InteractionBaseDetailResponse(BaseModel):
     hangup_reason: str | None = Field(default=None, description="Hangup reason")
     result_call: str | None = Field(default=None, description="Call result")
     duration: int | None = Field(default=None, description="Duration in seconds")
+    dialog_length: int = Field(default=0, description="Number of messages in the dialog")
 
     phone_number: str | None = Field(default=None, description="Phone number")
     payload_name: str | None = Field(default=None, description="Payload name")
