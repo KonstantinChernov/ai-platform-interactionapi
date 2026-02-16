@@ -77,7 +77,7 @@ class MessageResponse(BaseModel):
     message_time: datetime = Field(..., description="Message timestamp")
     role: SpeakerRole | None = Field(default=None, description="Speaker role")
     content: str | None = Field(default=None, description="Message content")
-    meta_data: dict[str, Any] | None = Field(default=None, description="Message metadata")
+    meta_data: dict[str, Any] | list[dict[str, Any]] | None = Field(default=None, description="Message metadata")
     feedback: str | None = Field(default=None, description="Message feedback")
     rating: str | None = Field(default=None, description="Message rating")
 
