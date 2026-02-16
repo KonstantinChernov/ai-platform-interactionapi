@@ -143,6 +143,7 @@ class InteractionService:
             hangup_reason=i.hangup_reason,
             result_call=i.result_call,
             duration=i.duration,
+            dialog_length=i.dialog_length,
             phone_number=i.phone_number,
             payload_name=i.payload_name,
             is_interrupted=i.is_interrupted,

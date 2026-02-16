@@ -761,3 +761,48 @@ async def test_get_interaction_response_includes_message_aiph_message_id(
         assert "messages" in data
         assert len(data["messages"]) == 1
         assert data["messages"][0]["aiph_message_id"] == str(msg_uuid)
+
+
+# ==================== dialog_length Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_dialog_length(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes dialog_length field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "dialog_length" in data
+        assert data["dialog_length"] == 0
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_dialog_length(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions response includes dialog_length in items."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "items" in data
+        assert len(data["items"]) >= 1
+        assert "dialog_length" in data["items"][0]
+        assert data["items"][0]["dialog_length"] == 0

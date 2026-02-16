@@ -60,6 +60,7 @@ class Interaction(Base):
     hangup_reason: Mapped[str | None] = mapped_column(String(100))
     result_call: Mapped[str | None] = mapped_column(Text)
     duration: Mapped[int | None] = mapped_column(Integer)
+    dialog_length: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
 
     # Contact info
     phone_number: Mapped[str | None] = mapped_column(String(50))
