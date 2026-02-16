@@ -101,7 +101,8 @@ class InteractionRepository:
         if end_date is not None:
             query = query.where(model.start_time <= end_date)
         if phone_number is not None:
-            query = query.where(model.phone_number == phone_number)
+            # Ensure str to avoid asyncpg DataError when comparing varchar with int
+            query = query.where(model.phone_number == str(phone_number))
         if status is not None:
             query = query.where(model.status == status)
         if source is not None:
@@ -155,7 +156,8 @@ class InteractionRepository:
         if end_date is not None:
             query = query.where(model.start_time <= end_date)
         if phone_number is not None:
-            query = query.where(model.phone_number == phone_number)
+            # Ensure str to avoid asyncpg DataError when comparing varchar with int
+            query = query.where(model.phone_number == str(phone_number))
         if status is not None:
             query = query.where(model.status == status)
         if source is not None:
