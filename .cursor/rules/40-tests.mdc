@@ -9,3 +9,5 @@ alwaysApply: true
 - Prefer testing service layer business rules over HTTP-level tests unless endpoint wiring is the change.
 - Keep tests deterministic; avoid real network calls.
 - If adding a migration or repo logic, add at least one integration test covering it.
+- Tests should cover positive and negative cases, include checking on corner cases as well.
+- If the task includes data schemes with strong typing tests should check behaviour when data type is wrong.

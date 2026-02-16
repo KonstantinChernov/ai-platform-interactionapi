@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -926,6 +927,90 @@ async def test_list_interactions_response_includes_dialog_length(
         assert len(data["items"]) >= 1
         assert "dialog_length" in data["items"][0]
         assert data["items"][0]["dialog_length"] == 0
+
+
+# ==================== MessageResponse meta_data Validation Tests ====================
+
+
+class TestMessageResponseMetaDataValidation:
+    """Tests for MessageResponse.meta_data field validation (dict, list[dict], None)."""
+
+    def _build_message(self, meta_data: Any) -> MessageResponse:
+        return MessageResponse(
+            id=1,
+            aiph_message_id=None,
+            message_time=datetime(2024, 1, 1, 10, 0, 0),
+            role=SpeakerRole.USER,
+            content="Hello",
+            meta_data=meta_data,
+            feedback=None,
+            rating=None,
+        )
+
+    # --- positive cases ---
+
+    def test_meta_data_none(self) -> None:
+        """meta_data=None is accepted."""
+        msg = self._build_message(None)
+        assert msg.meta_data is None
+
+    def test_meta_data_dict(self) -> None:
+        """meta_data as a plain dict is accepted."""
+        data: dict[str, Any] = {"key": "value", "nested": {"a": 1}}
+        msg = self._build_message(data)
+        assert msg.meta_data == data
+
+    def test_meta_data_list_of_dicts(self) -> None:
+        """meta_data as a list of dicts is accepted."""
+        data: list[dict[str, Any]] = [{"key": "value"}]
+        msg = self._build_message(data)
+        assert msg.meta_data == data
+
+    def test_meta_data_list_of_dicts_multiple(self) -> None:
+        """meta_data as a list with multiple dicts is accepted."""
+        data: list[dict[str, Any]] = [{"a": 1}, {"b": 2}]
+        msg = self._build_message(data)
+        assert msg.meta_data == data
+
+    def test_meta_data_empty_dict(self) -> None:
+        """meta_data as an empty dict is accepted."""
+        msg = self._build_message({})
+        assert msg.meta_data == {}
+
+    def test_meta_data_empty_list(self) -> None:
+        """meta_data as an empty list is accepted."""
+        msg = self._build_message([])
+        assert msg.meta_data == []
+
+    # --- negative cases ---
+
+    def test_meta_data_string_rejected(self) -> None:
+        """meta_data as a plain string is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_message("not a dict")
+
+    def test_meta_data_int_rejected(self) -> None:
+        """meta_data as an int is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_message(123)
+
+    def test_meta_data_list_of_non_dicts_rejected(self) -> None:
+        """meta_data as a list of non-dict items is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_message([1, 2, 3])
+
+    def test_meta_data_bool_rejected(self) -> None:
+        """meta_data as a boolean is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_message(True)
 
 
 @pytest.mark.asyncio
