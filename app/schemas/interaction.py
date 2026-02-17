@@ -258,7 +258,7 @@ class InteractionBaseDetailResponse(BaseModel):
     feedback_updated_at: datetime = Field(..., description="Feedback update timestamp")
 
     messages: list[MessageResponse] = Field(default_factory=list, description="Interaction messages")
-    quality_control: QualityControlResponse | None = Field(default=None, description="Quality control data")
+    quality_controls: list[QualityControlResponse] = Field(default_factory=list, description="Quality control records")
     project: ProjectShortResponse = Field(..., description="Project data")
     channel: ChannelShortResponse | None = Field(default=None, description="Channel data")
     deltam_meta: DeltamMetaResponse | None = Field(default=None, description="DeltaM CRM metadata")

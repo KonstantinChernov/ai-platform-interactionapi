@@ -103,8 +103,8 @@ class Interaction(Base):
     project: Mapped["Project"] = relationship("Project", back_populates="interactions")
     channel: Mapped["Channel | None"] = relationship("Channel", back_populates="interactions")
     messages: Mapped[list["Message"]] = relationship("Message", back_populates="interaction")
-    quality_control: Mapped["InteractionQualityControl | None"] = relationship(
-        "InteractionQualityControl", back_populates="interaction", uselist=False
+    quality_controls: Mapped[list["InteractionQualityControl"]] = relationship(
+        "InteractionQualityControl", back_populates="interaction"
     )
     deltam_meta: Mapped["DeltamMeta | None"] = relationship("DeltamMeta", back_populates="interaction", uselist=False)
     genesys_meta: Mapped["GenesysMeta | None"] = relationship(
