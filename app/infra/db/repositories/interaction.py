@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.infra.db.models.enums import DialogType, SourceType
+from app.infra.db.models.enums import DialogType, LanguageType, SourceType
 
 if TYPE_CHECKING:
     from app.infra.db.models.interaction import Interaction
@@ -81,6 +81,10 @@ class InteractionRepository:
         result_call: str | None = None,
         is_autoban: bool | None = None,
         is_autocensor: bool | None = None,
+        language: LanguageType | None = None,
+        dialog_length: int | None = None,
+        is_rag: bool | None = None,
+        is_transfered_to_operator: bool | None = None,
     ) -> "list[Interaction]":
         """Get paginated list of interactions with filters."""
         model = self._get_model()
@@ -101,7 +105,6 @@ class InteractionRepository:
         if end_date is not None:
             query = query.where(model.start_time <= end_date)
         if phone_number is not None:
-            # Ensure str to avoid asyncpg DataError when comparing varchar with int
             query = query.where(model.phone_number == str(phone_number))
         if status is not None:
             query = query.where(model.status == status)
@@ -109,9 +112,15 @@ class InteractionRepository:
             query = query.where(model.source == source)
         if result_call is not None:
             query = query.where(model.result_call.ilike(f"%{result_call}%"))
+        if language is not None:
+            query = query.where(model.language == language)
+        if dialog_length is not None:
+            query = query.where(model.dialog_length == dialog_length)
+        if is_transfered_to_operator is not None:
+            query = query.where(model.is_transfered_to_operator == is_transfered_to_operator)
 
         # Apply LLM-specific filters via join (when filtering by LLM or when filters set)
-        if (is_autoban is not None or is_autocensor is not None) and (
+        if (is_autoban is not None or is_autocensor is not None or is_rag is not None) and (
             dialog_type is None or dialog_type == DialogType.LLM
         ):
             llm_meta_model = self._get_llm_meta_model()
@@ -120,6 +129,8 @@ class InteractionRepository:
                 query = query.where(llm_meta_model.is_autoban == is_autoban)
             if is_autocensor is not None:
                 query = query.where(llm_meta_model.is_autocensor == is_autocensor)
+            if is_rag is not None:
+                query = query.where(llm_meta_model.is_rag == is_rag)
 
         query = query.offset(offset).limit(limit)
         result: Any = await self._session.execute(query)
@@ -138,6 +149,10 @@ class InteractionRepository:
         result_call: str | None = None,
         is_autoban: bool | None = None,
         is_autocensor: bool | None = None,
+        language: LanguageType | None = None,
+        dialog_length: int | None = None,
+        is_rag: bool | None = None,
+        is_transfered_to_operator: bool | None = None,
     ) -> int:
         """Get total count of interactions with filters."""
         model = self._get_model()
@@ -156,7 +171,6 @@ class InteractionRepository:
         if end_date is not None:
             query = query.where(model.start_time <= end_date)
         if phone_number is not None:
-            # Ensure str to avoid asyncpg DataError when comparing varchar with int
             query = query.where(model.phone_number == str(phone_number))
         if status is not None:
             query = query.where(model.status == status)
@@ -164,9 +178,15 @@ class InteractionRepository:
             query = query.where(model.source == source)
         if result_call is not None:
             query = query.where(model.result_call.ilike(f"%{result_call}%"))
+        if language is not None:
+            query = query.where(model.language == language)
+        if dialog_length is not None:
+            query = query.where(model.dialog_length == dialog_length)
+        if is_transfered_to_operator is not None:
+            query = query.where(model.is_transfered_to_operator == is_transfered_to_operator)
 
         # Apply LLM-specific filters via join
-        if (is_autoban is not None or is_autocensor is not None) and (
+        if (is_autoban is not None or is_autocensor is not None or is_rag is not None) and (
             dialog_type is None or dialog_type == DialogType.LLM
         ):
             llm_meta_model = self._get_llm_meta_model()
@@ -175,6 +195,8 @@ class InteractionRepository:
                 query = query.where(llm_meta_model.is_autoban == is_autoban)
             if is_autocensor is not None:
                 query = query.where(llm_meta_model.is_autocensor == is_autocensor)
+            if is_rag is not None:
+                query = query.where(llm_meta_model.is_rag == is_rag)
 
         result: Any = await self._session.execute(query)
         return int(result.scalar_one())

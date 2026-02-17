@@ -22,6 +22,7 @@ class LlmMeta(Base):
     interaction_id: Mapped[UUID] = mapped_column(ForeignKey("interaction.id"), nullable=False, unique=True)
     is_autoban: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_autocensor: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_rag: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false", default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
@@ -34,4 +35,5 @@ class LlmMeta(Base):
         Index("ix_llm_meta_interaction_id", "interaction_id"),
         Index("ix_llm_meta_is_autoban", "is_autoban"),
         Index("ix_llm_meta_is_autocensor", "is_autocensor"),
+        Index("ix_llm_meta_is_rag", "is_rag"),
     )
