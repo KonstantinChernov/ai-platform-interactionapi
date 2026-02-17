@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from minio import Minio
 
 from app.api.errors import register_exception_handlers
 from app.api.router import api_router
@@ -14,18 +15,20 @@ from app.schemas.common import ErrorResponse
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:  # noqa: ARG001
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """Application lifespan manager.
 
     Handles startup and shutdown events:
-    - Startup: Initialize database connections
+    - Startup: Initialize database connections, MinIO client
     - Shutdown: Dispose database engine and cleanup
     """
     # Startup
-    # Note: Engine connection pool is lazy-initialized on first use
-    # If you need to verify DB connectivity on startup, uncomment:
-    # async with engine.begin() as conn:
-    #     await conn.execute(text("SELECT 1"))
+    app.state.minio_client = Minio(
+        endpoint=settings.minio_endpoint,
+        access_key=settings.minio_access_key,
+        secret_key=settings.minio_secret_key,
+        secure=settings.minio_secure,
+    )
 
     yield
 

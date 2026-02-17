@@ -25,5 +25,23 @@ class Settings(BaseSettings):
     app_name: str = Field(default="AI Platform Interaction API", description="Application name")
     app_version: str = Field(default="0.1.0", description="Application version")
 
+    # MinIO
+    minio_endpoint: str = Field(
+        default="localhost:9000",
+        description="MinIO server endpoint (host:port)",
+    )
+    minio_access_key: str = Field(
+        default="minioadmin",
+        description="MinIO access key",
+    )
+    minio_secret_key: str = Field(
+        default="minioadmin",
+        description="MinIO secret key",
+    )
+    minio_secure: bool = Field(
+        default=False,
+        description="Use HTTPS for MinIO connection",
+    )
+
 
 settings = Settings()
