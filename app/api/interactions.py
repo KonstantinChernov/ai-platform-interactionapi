@@ -44,6 +44,9 @@ async def list_interactions(
     dialog_length: int | None = Query(default=None, ge=0, description="Filter by exact dialog_length value"),
     is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
     is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
+    message_content_search: str | None = Query(
+        default=None, description="Search interactions by message content (case-insensitive partial match)"
+    ),
 ) -> InteractionListResponse:
     """Get paginated list of all interactions."""
     service = InteractionService(db)
@@ -65,6 +68,7 @@ async def list_interactions(
         dialog_length=dialog_length,
         is_rag=is_rag,
         is_transfered_to_operator=is_transfered_to_operator,
+        message_content_search=message_content_search,
     )
 
 
