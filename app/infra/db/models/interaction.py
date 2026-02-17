@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
-from app.infra.db.models.enums import CrmType, EntityType, SourceType
+from app.infra.db.models.enums import CrmType, EntityType, LanguageType, SourceType
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -72,6 +72,12 @@ class Interaction(Base):
     is_empty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_problem: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_transfered_to_operator: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False
+    )
+
+    # Language
+    language: Mapped[LanguageType | None] = mapped_column(Enum(LanguageType, name="language_type"))
 
     # Error info
     error_type: Mapped[str | None] = mapped_column(String(100))

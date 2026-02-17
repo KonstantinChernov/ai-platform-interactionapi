@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.infra.db.models.enums import EntityType, SourceType, SpeakerRole
+from app.infra.db.models.enums import EntityType, LanguageType, SourceType, SpeakerRole
 
 
 class InteractionFilterParams(BaseModel):
@@ -33,6 +33,10 @@ class InteractionFilterParamsFull(InteractionFilterParams):
 
     is_autoban: bool | None = Field(default=None, description="Filter by autoban flag (LLM only)")
     is_autocensor: bool | None = Field(default=None, description="Filter by autocensor flag (LLM only)")
+    language: LanguageType | None = Field(default=None, description="Filter by language (RU/UZ)")
+    dialog_length: int | None = Field(default=None, ge=0, description="Filter by exact dialog_length value")
+    is_rag: bool | None = Field(default=None, description="Filter by RAG flag (LLM only)")
+    is_transfered_to_operator: bool | None = Field(default=None, description="Filter by transferred to operator flag")
 
 
 class InteractionShortResponse(BaseModel):
@@ -53,6 +57,8 @@ class InteractionShortResponse(BaseModel):
     is_empty: bool = Field(default=False, description="Empty dialog flag")
     is_problem: bool = Field(default=False, description="Problem flag")
     is_error: bool = Field(default=False, description="Error flag")
+    is_transfered_to_operator: bool = Field(default=False, description="Transferred to operator flag")
+    language: LanguageType | None = Field(default=None, description="Interaction language (RU/UZ)")
     project_id: UUID = Field(..., description="Project ID")
     channel_id: UUID | None = Field(default=None, description="Channel ID")
     created_at: datetime = Field(..., description="Creation timestamp")
@@ -140,6 +146,7 @@ class LlmMetaResponse(BaseModel):
     id: int = Field(..., description="LLM meta unique identifier")
     is_autoban: bool = Field(..., description="Autoban flag")
     is_autocensor: bool = Field(..., description="Autocensor flag")
+    is_rag: bool = Field(default=False, description="RAG flag")
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 
@@ -231,6 +238,9 @@ class InteractionBaseDetailResponse(BaseModel):
     is_empty: bool = Field(..., description="Empty flag")
     is_problem: bool = Field(..., description="Problem flag")
     is_error: bool = Field(..., description="Error flag")
+    is_transfered_to_operator: bool = Field(default=False, description="Transferred to operator flag")
+
+    language: LanguageType | None = Field(default=None, description="Interaction language (RU/UZ)")
 
     error_type: str | None = Field(default=None, description="Error type")
     error_message: str | None = Field(default=None, description="Error message")
