@@ -19,3 +19,9 @@ ingress:
       paths:
         - path: /
           pathType: Prefix
+
+env:
+  MINIO_ENDPOINT: "minio-ai-test.tbcuz.loc"
+  MINIO_ACCESS_KEY: "2zsxHbZz1vjDgut9yPWP"
+  MINIO_SECRET_KEY: "u58UYrhts6qi4G7CJYoOeEOM3g0Pa2RNvg1PmbHq"
+  MINIO_SECURE: "False"
