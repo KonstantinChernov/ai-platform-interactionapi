@@ -62,7 +62,7 @@ class InteractionRepository:
             .options(
                 joinedload(model.project),
                 joinedload(model.channel),
-                joinedload(model.quality_control),
+                selectinload(model.quality_controls),
                 selectinload(model.messages),
                 joinedload(model.rasa_meta),
                 joinedload(model.llm_meta),

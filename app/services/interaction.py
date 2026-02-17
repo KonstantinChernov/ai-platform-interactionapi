@@ -177,7 +177,7 @@ class InteractionService:
             feedback_created_at=i.feedback_created_at,
             feedback_updated_at=i.feedback_updated_at,
             messages=[MessageResponse.model_validate(m) for m in i.messages],
-            quality_control=QualityControlResponse.model_validate(i.quality_control) if i.quality_control else None,
+            quality_controls=[QualityControlResponse.model_validate(qc) for qc in i.quality_controls],
             project=ProjectShortResponse.model_validate(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
             deltam_meta=deltam_meta,
