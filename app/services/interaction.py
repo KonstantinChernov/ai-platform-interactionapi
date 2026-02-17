@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import CrmType, DialogType, SourceType
+from app.infra.db.models.enums import CrmType, DialogType, LanguageType, SourceType
 from app.infra.db.repositories.interaction import InteractionRepository
 from app.schemas.interaction import (
     ChannelShortResponse,
@@ -59,6 +59,11 @@ class InteractionService:
         result_call: str | None = None,
         is_autoban: bool | None = None,
         is_autocensor: bool | None = None,
+        language: LanguageType | None = None,
+        dialog_length: int | None = None,
+        is_rag: bool | None = None,
+        is_transfered_to_operator: bool | None = None,
+        message_content_search: str | None = None,
     ) -> InteractionListResponse:
         """Get paginated list of all interactions (RASA + LLM) with optional filters."""
         interactions = await self._repo.get_list(
@@ -75,6 +80,11 @@ class InteractionService:
             result_call=result_call,
             is_autoban=is_autoban,
             is_autocensor=is_autocensor,
+            language=language,
+            dialog_length=dialog_length,
+            is_rag=is_rag,
+            is_transfered_to_operator=is_transfered_to_operator,
+            message_content_search=message_content_search,
         )
         total = await self._repo.get_total_count(
             dialog_type=dialog_type,
@@ -88,6 +98,11 @@ class InteractionService:
             result_call=result_call,
             is_autoban=is_autoban,
             is_autocensor=is_autocensor,
+            language=language,
+            dialog_length=dialog_length,
+            is_rag=is_rag,
+            is_transfered_to_operator=is_transfered_to_operator,
+            message_content_search=message_content_search,
         )
         return InteractionListResponse(
             items=[InteractionShortResponse.model_validate(i) for i in interactions],
@@ -151,6 +166,8 @@ class InteractionService:
             is_empty=i.is_empty,
             is_problem=i.is_problem,
             is_error=i.is_error,
+            is_transfered_to_operator=i.is_transfered_to_operator,
+            language=i.language,
             error_type=i.error_type,
             error_message=i.error_message,
             created_at=i.created_at,
@@ -160,7 +177,7 @@ class InteractionService:
             feedback_created_at=i.feedback_created_at,
             feedback_updated_at=i.feedback_updated_at,
             messages=[MessageResponse.model_validate(m) for m in i.messages],
-            quality_control=QualityControlResponse.model_validate(i.quality_control) if i.quality_control else None,
+            quality_controls=[QualityControlResponse.model_validate(qc) for qc in i.quality_controls],
             project=ProjectShortResponse.model_validate(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
             deltam_meta=deltam_meta,

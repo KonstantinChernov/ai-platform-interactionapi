@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
-from app.infra.db.models.enums import DialogType, EntityType, SourceType, SpeakerRole
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 from app.main import app
 from app.schemas.interaction import (
     ChannelShortResponse,
@@ -52,6 +52,8 @@ def mock_interaction_short_response() -> InteractionShortResponse:
         is_empty=False,
         is_problem=False,
         is_error=False,
+        is_transfered_to_operator=False,
+        language=None,
         project_id=uuid4(),
         channel_id=uuid4(),
         created_at=datetime(2024, 1, 1, 10, 0, 0),
@@ -102,7 +104,7 @@ def mock_rasa_interaction_detail_response() -> InteractionDetailResponse:
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
         messages=[],
-        quality_control=None,
+        quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
         deltam_meta=None,
@@ -161,7 +163,7 @@ def mock_rasa_interaction_with_deltam_meta() -> InteractionDetailResponse:
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
         messages=[],
-        quality_control=None,
+        quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
         deltam_meta=DeltamMetaResponse(
@@ -227,7 +229,7 @@ def mock_llm_interaction_detail_response() -> InteractionDetailResponse:
         feedback_created_at=datetime(2024, 1, 1, 11, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 11, 0, 0),
         messages=[],
-        quality_control=None,
+        quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
         deltam_meta=None,
@@ -237,6 +239,7 @@ def mock_llm_interaction_detail_response() -> InteractionDetailResponse:
             id=1,
             is_autoban=False,
             is_autocensor=True,
+            is_rag=False,
             created_at=datetime(2024, 1, 1, 11, 0, 0),
             updated_at=datetime(2024, 1, 1, 11, 0, 0),
         ),
@@ -287,7 +290,7 @@ def mock_llm_interaction_with_genesys_meta() -> InteractionDetailResponse:
         feedback_created_at=datetime(2024, 1, 1, 11, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 11, 0, 0),
         messages=[],
-        quality_control=None,
+        quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
         channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
         deltam_meta=None,
@@ -305,6 +308,7 @@ def mock_llm_interaction_with_genesys_meta() -> InteractionDetailResponse:
             id=1,
             is_autoban=False,
             is_autocensor=True,
+            is_rag=False,
             created_at=datetime(2024, 1, 1, 11, 0, 0),
             updated_at=datetime(2024, 1, 1, 11, 0, 0),
         ),
@@ -1070,3 +1074,928 @@ async def test_get_interaction_response_includes_rating_feedback_and_flags(
         assert data["is_problem"] is False
         assert "is_error" in data
         assert data["is_error"] is False
+
+
+# ==================== New Filtration Fields Tests (Task 020) ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_language_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts language filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?language=RU")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["language"] == LanguageType.RU
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_language_uz_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts language=UZ filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?language=UZ")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["language"] == LanguageType.UZ
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_invalid_language_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions rejects invalid language enum value."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?language=INVALID")
+
+        assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_dialog_length_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts dialog_length filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?dialog_length=5")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["dialog_length"] == 5
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_negative_dialog_length_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions rejects negative dialog_length."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?dialog_length=-1")
+
+        assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_non_integer_dialog_length_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions rejects non-integer dialog_length."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?dialog_length=abc")
+
+        assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_is_rag_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts is_rag filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?is_rag=true")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_rag"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_is_rag_false_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts is_rag=false filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?is_rag=false")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_rag"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_is_transfered_to_operator_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts is_transfered_to_operator filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?is_transfered_to_operator=true")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_transfered_to_operator"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_all_new_filters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that all new filter parameters are correctly forwarded to the service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(
+            "/interactions" "?language=RU" "&dialog_length=3" "&is_rag=true" "&is_transfered_to_operator=false"
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["language"] == LanguageType.RU
+        assert call_kwargs["dialog_length"] == 3
+        assert call_kwargs["is_rag"] is True
+        assert call_kwargs["is_transfered_to_operator"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_new_filters_default_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that new filter parameters default to None when not provided."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["language"] is None
+        assert call_kwargs["dialog_length"] is None
+        assert call_kwargs["is_rag"] is None
+        assert call_kwargs["is_transfered_to_operator"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_language_field(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions response items include language field."""
+    item = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        status="completed",
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        duration=300,
+        dialog_length=5,
+        phone_number="+1234567890",
+        result_call="success",
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        is_transfered_to_operator=False,
+        language=LanguageType.RU,
+        project_id=uuid4(),
+        channel_id=uuid4(),
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "language" in data["items"][0]
+        assert data["items"][0]["language"] == "RU"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_is_transfered_to_operator_field(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions response items include is_transfered_to_operator field."""
+    item = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        status="completed",
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        duration=300,
+        dialog_length=5,
+        phone_number="+1234567890",
+        result_call="success",
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        is_transfered_to_operator=True,
+        language=None,
+        project_id=uuid4(),
+        channel_id=uuid4(),
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "is_transfered_to_operator" in data["items"][0]
+        assert data["items"][0]["is_transfered_to_operator"] is True
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_is_transfered_to_operator(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes is_transfered_to_operator field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "is_transfered_to_operator" in data
+        assert data["is_transfered_to_operator"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_language(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes language field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "language" in data
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_llm_meta_includes_is_rag(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_llm_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction LLM meta includes is_rag field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_llm_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_llm_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "llm_meta" in data
+        assert data["llm_meta"] is not None
+        assert "is_rag" in data["llm_meta"]
+
+
+# ==================== Schema Validation Tests (Task 020) ====================
+
+
+class TestInteractionShortResponseNewFields:
+    """Tests for InteractionShortResponse new field validation."""
+
+    def _build_short(self, **overrides: Any) -> InteractionShortResponse:
+        defaults: dict[str, Any] = {
+            "id": uuid4(),
+            "type": EntityType.VOICE,
+            "source": SourceType.ROBOT,
+            "status": "completed",
+            "start_time": datetime(2024, 1, 1, 10, 0, 0),
+            "end_time": datetime(2024, 1, 1, 10, 5, 0),
+            "duration": 300,
+            "dialog_length": 0,
+            "phone_number": "+1234567890",
+            "result_call": "success",
+            "rating": None,
+            "feedback": None,
+            "is_empty": False,
+            "is_problem": False,
+            "is_error": False,
+            "is_transfered_to_operator": False,
+            "language": None,
+            "project_id": uuid4(),
+            "channel_id": uuid4(),
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+        }
+        defaults.update(overrides)
+        return InteractionShortResponse(**defaults)
+
+    def test_language_ru(self) -> None:
+        """language=RU is accepted."""
+        resp = self._build_short(language=LanguageType.RU)
+        assert resp.language == LanguageType.RU
+
+    def test_language_uz(self) -> None:
+        """language=UZ is accepted."""
+        resp = self._build_short(language=LanguageType.UZ)
+        assert resp.language == LanguageType.UZ
+
+    def test_language_none(self) -> None:
+        """language=None (nullable) is accepted."""
+        resp = self._build_short(language=None)
+        assert resp.language is None
+
+    def test_is_transfered_to_operator_true(self) -> None:
+        """is_transfered_to_operator=True is accepted."""
+        resp = self._build_short(is_transfered_to_operator=True)
+        assert resp.is_transfered_to_operator is True
+
+    def test_is_transfered_to_operator_false(self) -> None:
+        """is_transfered_to_operator=False is the default."""
+        resp = self._build_short()
+        assert resp.is_transfered_to_operator is False
+
+    def test_language_invalid_string_rejected(self) -> None:
+        """Invalid language string is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(language="INVALID")
+
+    def test_is_transfered_to_operator_wrong_type_rejected(self) -> None:
+        """Non-boolean is_transfered_to_operator is rejected (string)."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(is_transfered_to_operator="not_a_bool")
+
+
+# ==================== message_content_search Filter Tests (Task 021) ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_message_content_search_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions accepts message_content_search filter parameter."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?message_content_search=hello")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "hello"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_defaults_to_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that message_content_search defaults to None when not provided."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_called_once_for_service(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that message_content_search triggers exactly one service call with correct param."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?message_content_search=hello")
+
+        assert response.status_code == 200
+        mock_service.list_interactions.assert_called_once()
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "hello"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_no_matches(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filtering by message_content_search returns empty when no matches."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?message_content_search=nonexistent")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] == 0
+        assert len(data["items"]) == 0
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "nonexistent"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_empty_string(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that message_content_search with empty string is accepted."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?message_content_search=")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] == ""
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_special_characters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that message_content_search handles special characters."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?message_content_search=%25special%25")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "%special%"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_case_insensitive_forwarding(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that message_content_search preserves original case (case-insensitivity is handled in DB)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?message_content_search=HeLLo")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "HeLLo"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_message_content_search_combined_with_other_filters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that message_content_search works together with other filter parameters."""
+    project_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(
+            f"/interactions?project_id={project_id}&status=completed&message_content_search=hello"
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["project_id"] == project_id
+        assert call_kwargs["status"] == "completed"
+        assert call_kwargs["message_content_search"] == "hello"
+
+
+# ==================== Repository & Service: message_content_search Query Tests (Task 021) ====================
+
+
+class TestInteractionRepositoryMessageContentSearch:
+    """Tests that InteractionRepository builds correct SQL when message_content_search is used."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        """Extract the compiled SQL string from the first execute() call."""
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_search_builds_exists_subquery(self) -> None:
+        """get_list with message_content_search produces EXISTS subquery in SQL."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="hello")
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_search_uses_case_insensitive_like(self) -> None:
+        """get_list with message_content_search uses case-insensitive matching (ILIKE / lower+LIKE)."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="hello")
+
+        sql = self._extract_sql(mock_session)
+        sql_upper = sql.upper()
+        has_ilike = "ILIKE" in sql_upper
+        has_lower_like = "LOWER" in sql_upper and "LIKE" in sql_upper
+        assert has_ilike or has_lower_like, f"Expected ILIKE or lower()+LIKE in SQL: {sql}"
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_search_wraps_pattern_in_percent(self) -> None:
+        """get_list with message_content_search wraps value in %...% for partial match."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="hello")
+
+        sql = self._extract_sql(mock_session)
+        assert "%hello%" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_search_no_exists(self) -> None:
+        """get_list without message_content_search does NOT produce EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" not in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_search_joins_message_table(self) -> None:
+        """get_list with message_content_search references the message table."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="test")
+
+        sql = self._extract_sql(mock_session)
+        assert "message" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_search_builds_exists_subquery(self) -> None:
+        """get_total_count with message_content_search produces EXISTS subquery in SQL."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(message_content_search="hello")
+
+        sql = self._extract_sql(mock_session)
+        sql_upper = sql.upper()
+        assert "EXISTS" in sql_upper
+        has_ilike = "ILIKE" in sql_upper
+        has_lower_like = "LOWER" in sql_upper and "LIKE" in sql_upper
+        assert has_ilike or has_lower_like, f"Expected ILIKE or lower()+LIKE in SQL: {sql}"
+        assert "%hello%" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_without_search_no_exists(self) -> None:
+        """get_total_count without message_content_search does NOT produce EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(message_content_search=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" not in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_list_search_special_chars_in_pattern(self) -> None:
+        """get_list preserves special characters in the ILIKE pattern."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="say%hello")
+
+        sql = self._extract_sql(mock_session)
+        assert "%say%hello%" in sql
+
+
+class TestInteractionServiceMessageContentSearch:
+    """Tests that InteractionService correctly forwards message_content_search to repository."""
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_search_to_repo_get_list(self) -> None:
+        """Service.list_interactions passes message_content_search to repo.get_list."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(message_content_search="hello world")
+
+        call_kwargs = mock_repo.get_list.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "hello world"
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_search_to_repo_get_total_count(self) -> None:
+        """Service.list_interactions passes message_content_search to repo.get_total_count."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(message_content_search="test query")
+
+        call_kwargs = mock_repo.get_total_count.call_args.kwargs
+        assert call_kwargs["message_content_search"] == "test query"
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_none_when_search_not_provided(self) -> None:
+        """Service.list_interactions passes message_content_search=None when not provided."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions()
+
+        list_kwargs = mock_repo.get_list.call_args.kwargs
+        count_kwargs = mock_repo.get_total_count.call_args.kwargs
+        assert list_kwargs["message_content_search"] is None
+        assert count_kwargs["message_content_search"] is None
+
+
+# ==================== InteractionFilterParamsFull Schema Tests (Task 021) ====================
+
+
+class TestInteractionFilterParamsFullMessageContentSearch:
+    """Tests for InteractionFilterParamsFull.message_content_search field validation."""
+
+    def test_message_content_search_string_accepted(self) -> None:
+        """message_content_search as a string is accepted."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(message_content_search="hello")
+        assert params.message_content_search == "hello"
+
+    def test_message_content_search_none_default(self) -> None:
+        """message_content_search defaults to None."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull()
+        assert params.message_content_search is None
+
+    def test_message_content_search_empty_string_accepted(self) -> None:
+        """message_content_search as empty string is accepted."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(message_content_search="")
+        assert params.message_content_search == ""
+
+    def test_message_content_search_long_string_accepted(self) -> None:
+        """message_content_search as a long string is accepted."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        long_text = "a" * 500
+        params = InteractionFilterParamsFull(message_content_search=long_text)
+        assert params.message_content_search == long_text
+
+    def test_message_content_search_wrong_type_rejected(self) -> None:
+        """Non-string (int) message_content_search is rejected by Pydantic."""
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParamsFull.model_validate({"message_content_search": 123})
+
+
+class TestLlmMetaResponseIsRag:
+    """Tests for LlmMetaResponse.is_rag field validation."""
+
+    def _build_llm_meta(self, **overrides: Any) -> LlmMetaResponse:
+        defaults: dict[str, Any] = {
+            "id": 1,
+            "is_autoban": False,
+            "is_autocensor": False,
+            "is_rag": False,
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "updated_at": datetime(2024, 1, 1, 10, 0, 0),
+        }
+        defaults.update(overrides)
+        return LlmMetaResponse(**defaults)
+
+    def test_is_rag_true(self) -> None:
+        """is_rag=True is accepted."""
+        meta = self._build_llm_meta(is_rag=True)
+        assert meta.is_rag is True
+
+    def test_is_rag_false(self) -> None:
+        """is_rag=False is accepted (default)."""
+        meta = self._build_llm_meta()
+        assert meta.is_rag is False
+
+    def test_is_rag_wrong_type_rejected(self) -> None:
+        """Non-boolean is_rag is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_llm_meta(is_rag="not_a_bool")

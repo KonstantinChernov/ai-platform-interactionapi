@@ -11,3 +11,4 @@ alwaysApply: true
 - If adding a migration or repo logic, add at least one integration test covering it.
 - Tests should cover positive and negative cases, include checking on corner cases as well.
 - If the task includes data schemes with strong typing tests should check behaviour when data type is wrong.
+- If adding filtering data logic, add at least one test confirming the query

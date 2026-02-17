@@ -62,7 +62,7 @@ class InteractionQualityControl(Base):
     )
 
     # Relationships
-    interaction: Mapped["Interaction"] = relationship("Interaction", back_populates="quality_control")
+    interaction: Mapped["Interaction"] = relationship("Interaction", back_populates="quality_controls")
 
     __table_args__ = (
         Index("ix_interaction_qc_interaction_id", "interaction_id"),

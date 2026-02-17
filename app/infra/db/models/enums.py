@@ -24,6 +24,13 @@ class DialogType(str, enum.Enum):
     LLM = "LLM"
 
 
+class LanguageType(str, enum.Enum):
+    """Language of the interaction."""
+
+    RU = "RU"
+    UZ = "UZ"
+
+
 class CrmType(str, enum.Enum):
     """CRM system type."""
 

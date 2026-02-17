@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
-from app.infra.db.models.enums import CrmType, EntityType, SourceType
+from app.infra.db.models.enums import CrmType, EntityType, LanguageType, SourceType
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -72,6 +72,12 @@ class Interaction(Base):
     is_empty: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_problem: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_transfered_to_operator: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false", default=False
+    )
+
+    # Language
+    language: Mapped[LanguageType | None] = mapped_column(Enum(LanguageType, name="language_type"))
 
     # Error info
     error_type: Mapped[str | None] = mapped_column(String(100))
@@ -97,8 +103,8 @@ class Interaction(Base):
     project: Mapped["Project"] = relationship("Project", back_populates="interactions")
     channel: Mapped["Channel | None"] = relationship("Channel", back_populates="interactions")
     messages: Mapped[list["Message"]] = relationship("Message", back_populates="interaction")
-    quality_control: Mapped["InteractionQualityControl | None"] = relationship(
-        "InteractionQualityControl", back_populates="interaction", uselist=False
+    quality_controls: Mapped[list["InteractionQualityControl"]] = relationship(
+        "InteractionQualityControl", back_populates="interaction"
     )
     deltam_meta: Mapped["DeltamMeta | None"] = relationship("DeltamMeta", back_populates="interaction", uselist=False)
     genesys_meta: Mapped["GenesysMeta | None"] = relationship(

@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import DbSession
-from app.infra.db.models.enums import DialogType, SourceType
+from app.infra.db.models.enums import DialogType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.schemas.interaction import InteractionDetailResponse, InteractionListResponse
 from app.services.interaction import InteractionNotFoundError, InteractionService
@@ -40,6 +40,13 @@ async def list_interactions(
     result_call: str | None = Query(default=None, max_length=255, description="Filter by result_call (partial match)"),
     is_autoban: bool | None = Query(default=None, description="Filter by autoban flag (LLM only)"),
     is_autocensor: bool | None = Query(default=None, description="Filter by autocensor flag (LLM only)"),
+    language: LanguageType | None = Query(default=None, description="Filter by language (RU/UZ)"),
+    dialog_length: int | None = Query(default=None, ge=0, description="Filter by exact dialog_length value"),
+    is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
+    is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
+    message_content_search: str | None = Query(
+        default=None, description="Search interactions by message content (case-insensitive partial match)"
+    ),
 ) -> InteractionListResponse:
     """Get paginated list of all interactions."""
     service = InteractionService(db)
@@ -57,6 +64,11 @@ async def list_interactions(
         result_call=result_call,
         is_autoban=is_autoban,
         is_autocensor=is_autocensor,
+        language=language,
+        dialog_length=dialog_length,
+        is_rag=is_rag,
+        is_transfered_to_operator=is_transfered_to_operator,
+        message_content_search=message_content_search,
     )
 
 
