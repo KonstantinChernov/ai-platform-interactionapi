@@ -63,6 +63,7 @@ class InteractionService:
         dialog_length: int | None = None,
         is_rag: bool | None = None,
         is_transfered_to_operator: bool | None = None,
+        message_content_search: str | None = None,
     ) -> InteractionListResponse:
         """Get paginated list of all interactions (RASA + LLM) with optional filters."""
         interactions = await self._repo.get_list(
@@ -83,6 +84,7 @@ class InteractionService:
             dialog_length=dialog_length,
             is_rag=is_rag,
             is_transfered_to_operator=is_transfered_to_operator,
+            message_content_search=message_content_search,
         )
         total = await self._repo.get_total_count(
             dialog_type=dialog_type,
@@ -100,6 +102,7 @@ class InteractionService:
             dialog_length=dialog_length,
             is_rag=is_rag,
             is_transfered_to_operator=is_transfered_to_operator,
+            message_content_search=message_content_search,
         )
         return InteractionListResponse(
             items=[InteractionShortResponse.model_validate(i) for i in interactions],
