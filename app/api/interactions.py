@@ -43,9 +43,7 @@ async def list_interactions(
     language: LanguageType | None = Query(default=None, description="Filter by language (RU/UZ)"),
     dialog_length: int | None = Query(default=None, ge=0, description="Filter by exact dialog_length value"),
     is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
-    is_transfered_to_operator: bool | None = Query(
-        default=None, description="Filter by transferred to operator flag"
-    ),
+    is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
 ) -> InteractionListResponse:
     """Get paginated list of all interactions."""
     service = InteractionService(db)

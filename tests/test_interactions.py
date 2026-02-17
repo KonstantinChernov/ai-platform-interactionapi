@@ -1133,9 +1133,7 @@ async def test_list_interactions_with_invalid_language_returns_400(
     """Test that list interactions rejects invalid language enum value."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[], total=0, offset=0, limit=20
-        )
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get("/interactions?language=INVALID")
@@ -1174,9 +1172,7 @@ async def test_list_interactions_with_negative_dialog_length_returns_400(
     """Test that list interactions rejects negative dialog_length."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[], total=0, offset=0, limit=20
-        )
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get("/interactions?dialog_length=-1")
@@ -1192,9 +1188,7 @@ async def test_list_interactions_with_non_integer_dialog_length_returns_400(
     """Test that list interactions rejects non-integer dialog_length."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[], total=0, offset=0, limit=20
-        )
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get("/interactions?dialog_length=abc")
@@ -1288,11 +1282,7 @@ async def test_list_interactions_with_all_new_filters(
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get(
-            "/interactions"
-            "?language=RU"
-            "&dialog_length=3"
-            "&is_rag=true"
-            "&is_transfered_to_operator=false"
+            "/interactions" "?language=RU" "&dialog_length=3" "&is_rag=true" "&is_transfered_to_operator=false"
         )
 
         assert response.status_code == 200

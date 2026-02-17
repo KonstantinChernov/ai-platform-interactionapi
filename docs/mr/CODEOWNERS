@@ -1,6 +1,6 @@
 # for the project
-*                       @dmitrii.kuzmin @Andrey.Malygin
+*                       @dmitrii.kuzmin @a.malygin
 
 # Architecture & rules
-docs/**               @Andrey.Malygin
-.cursor/**            @Andrey.Malygin
+docs/**               @a.malygin
+.cursor/**            @a.malygin

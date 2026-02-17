@@ -37,6 +37,7 @@ alwaysApply: true
 ## Verification (mandatory)
 - After changes, run the project's verification commands and report results.
 - Mandatory local checks (unless the project explicitly does not have them; then explain):
+  - `ruff format --check .`
   - `ruff check .` (or project lint equivalent)
   - `mypy .` (or `mypy <app_package>` per repo convention)
   - `pytest` (or project test equivalent)

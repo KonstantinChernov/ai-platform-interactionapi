@@ -36,9 +36,7 @@ class InteractionFilterParamsFull(InteractionFilterParams):
     language: LanguageType | None = Field(default=None, description="Filter by language (RU/UZ)")
     dialog_length: int | None = Field(default=None, ge=0, description="Filter by exact dialog_length value")
     is_rag: bool | None = Field(default=None, description="Filter by RAG flag (LLM only)")
-    is_transfered_to_operator: bool | None = Field(
-        default=None, description="Filter by transferred to operator flag"
-    )
+    is_transfered_to_operator: bool | None = Field(default=None, description="Filter by transferred to operator flag")
 
 
 class InteractionShortResponse(BaseModel):
