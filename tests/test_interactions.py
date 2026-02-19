@@ -171,6 +171,7 @@ def mock_rasa_interaction_with_deltam_meta() -> InteractionDetailResponse:
             loan_id="LOAN-123",
             loan_name="Test Loan",
             loan_sum="10000",
+            meta_data={"key": "value", "nested": {"a": 1}},
             created_at=datetime(2024, 1, 1, 10, 0, 0),
             updated_at=datetime(2024, 1, 1, 10, 0, 0),
         ),
@@ -1999,3 +2000,173 @@ class TestLlmMetaResponseIsRag:
 
         with pytest.raises(ValidationError):
             self._build_llm_meta(is_rag="not_a_bool")
+
+
+# ==================== DeltamMetaResponse.meta_data Tests (Task 026) ====================
+
+
+class TestDeltamMetaResponseMetaData:
+    """Tests for DeltamMetaResponse.meta_data field validation."""
+
+    def _build_deltam_meta(self, **overrides: Any) -> DeltamMetaResponse:
+        defaults: dict[str, Any] = {
+            "id": 1,
+            "loan_id": "LOAN-123",
+            "loan_name": "Test Loan",
+            "loan_sum": "10000",
+            "meta_data": None,
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "updated_at": datetime(2024, 1, 1, 10, 0, 0),
+        }
+        defaults.update(overrides)
+        return DeltamMetaResponse(**defaults)
+
+    def test_meta_data_none(self) -> None:
+        """meta_data=None is accepted (nullable)."""
+        meta = self._build_deltam_meta(meta_data=None)
+        assert meta.meta_data is None
+
+    def test_meta_data_dict(self) -> None:
+        """meta_data as a plain dict is accepted."""
+        data: dict[str, Any] = {"key": "value", "nested": {"a": 1}}
+        meta = self._build_deltam_meta(meta_data=data)
+        assert meta.meta_data == data
+
+    def test_meta_data_empty_dict(self) -> None:
+        """meta_data as an empty dict is accepted."""
+        meta = self._build_deltam_meta(meta_data={})
+        assert meta.meta_data == {}
+
+    def test_meta_data_complex_nested(self) -> None:
+        """meta_data with deeply nested structure is accepted."""
+        data: dict[str, Any] = {
+            "level1": {"level2": {"level3": [1, 2, 3]}},
+            "array": [{"a": 1}, {"b": 2}],
+        }
+        meta = self._build_deltam_meta(meta_data=data)
+        assert meta.meta_data == data
+
+    def test_meta_data_string_rejected(self) -> None:
+        """meta_data as a plain string is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_deltam_meta(meta_data="not a dict")
+
+    def test_meta_data_int_rejected(self) -> None:
+        """meta_data as an int is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_deltam_meta(meta_data=123)
+
+    def test_meta_data_bool_rejected(self) -> None:
+        """meta_data as a boolean is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_deltam_meta(meta_data=True)
+
+    def test_meta_data_list_rejected(self) -> None:
+        """meta_data as a list is rejected (must be dict or None)."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_deltam_meta(meta_data=[{"a": 1}])
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_deltam_meta_includes_meta_data(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_with_deltam_meta: InteractionDetailResponse,
+) -> None:
+    """Test that deltam_meta in interaction response includes meta_data field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_with_deltam_meta
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_with_deltam_meta.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "deltam_meta" in data
+        assert data["deltam_meta"] is not None
+        assert "meta_data" in data["deltam_meta"]
+        assert data["deltam_meta"]["meta_data"] == {"key": "value", "nested": {"a": 1}}
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_deltam_meta_meta_data_null(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that deltam_meta.meta_data is null when not set."""
+    project_id = uuid4()
+    channel_id = uuid4()
+    detail = InteractionDetailResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        dialog_type="RASA",
+        crm_type="DELTAM",
+        project_id=project_id,
+        channel_id=channel_id,
+        aiph_call_id="call-123",
+        aiph_rps_id=None,
+        aiph_rasa_id=None,
+        aiph_scenario_path=None,
+        aiph_channel=None,
+        status="completed",
+        meta_data=None,
+        metric_steps=None,
+        events=None,
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        audio_url=None,
+        hangup_reason=None,
+        result_call="success",
+        duration=300,
+        phone_number="+1234567890",
+        payload_name=None,
+        is_interrupted=False,
+        is_fallback=False,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        error_type=None,
+        error_message=None,
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        rating=None,
+        feedback=None,
+        feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
+        feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        messages=[],
+        quality_controls=[],
+        project=ProjectShortResponse(id=project_id, name="Test Project"),
+        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        deltam_meta=DeltamMetaResponse(
+            id=1,
+            loan_id="LOAN-456",
+            loan_name="Test Loan",
+            loan_sum="5000",
+            meta_data=None,
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
+        genesys_meta=None,
+        rasa_meta=None,
+        llm_meta=None,
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = detail
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{detail.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["deltam_meta"]["meta_data"] is None
