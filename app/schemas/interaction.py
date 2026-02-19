@@ -164,6 +164,7 @@ class DeltamMetaResponse(BaseModel):
     loan_id: str | None = Field(default=None, description="Loan ID")
     loan_name: str | None = Field(default=None, description="Loan name")
     loan_sum: str | None = Field(default=None, description="Loan sum")
+    meta_data: dict[str, Any] | None = Field(default=None, description="Additional metadata (JSONB)")
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 

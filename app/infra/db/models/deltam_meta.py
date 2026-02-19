@@ -1,10 +1,11 @@
 """DeltaM CRM meta model."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
@@ -23,6 +24,7 @@ class DeltamMeta(Base):
     loan_id: Mapped[str | None] = mapped_column(String(255))
     loan_name: Mapped[str | None] = mapped_column(String(255))
     loan_sum: Mapped[str | None] = mapped_column(String(255))
+    meta_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()

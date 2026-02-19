@@ -224,6 +224,7 @@ Table deltam_meta {
   loan_id varchar(255)
   loan_name varchar(255)
   loan_sum varchar(255)
+  meta_data jsonb
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
 
