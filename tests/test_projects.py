@@ -1,6 +1,7 @@
 """Tests for Projects API endpoints."""
 
 from collections.abc import AsyncGenerator
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
 from app.main import app
-from app.schemas.project import ProjectListResponse, ProjectResponse
+from app.schemas.project import INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS, ProjectListResponse, ProjectResponse
 
 
 @pytest.fixture
@@ -277,3 +278,307 @@ async def test_delete_project_not_found_returns_404(
         response = await test_client.delete(f"/projects/{project_id}")
 
         assert response.status_code == 404
+
+
+# ==================== Project filters & response_columns Tests (Task 027) ====================
+
+
+@pytest.fixture
+def mock_project_response_with_new_fields() -> ProjectResponse:
+    """Create a mock project response with filters and response_columns."""
+    return ProjectResponse(
+        id=uuid4(),
+        name="Project With Filters",
+        description="A project with dynamic filters",
+        archived=False,
+        parent_id=None,
+        filters=[{"field": "status", "type": "select", "options": ["completed", "failed"]}],
+        response_columns=["id", "status", "phone_number", "start_time"],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_project_response_includes_filters_and_response_columns(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_project_response_with_new_fields: ProjectResponse,
+) -> None:
+    """Test that project response includes filters and response_columns fields."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_project.return_value = mock_project_response_with_new_fields
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get(f"/projects/{mock_project_response_with_new_fields.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "filters" in data
+        assert data["filters"] is not None
+        assert len(data["filters"]) == 1
+        assert data["filters"][0]["field"] == "status"
+        assert "response_columns" in data
+        assert data["response_columns"] == ["id", "status", "phone_number", "start_time"]
+
+
+@pytest.mark.asyncio
+async def test_get_project_response_null_filters_and_response_columns(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_project_response: ProjectResponse,
+) -> None:
+    """Test that project response has null filters and response_columns by default."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_project.return_value = mock_project_response
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get(f"/projects/{mock_project_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "filters" in data
+        assert data["filters"] is None
+        assert "response_columns" in data
+        assert data["response_columns"] is None
+
+
+@pytest.mark.asyncio
+async def test_create_project_with_filters_and_response_columns(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_project_response_with_new_fields: ProjectResponse,
+) -> None:
+    """Test creating a project with filters and response_columns."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.create_project.return_value = mock_project_response_with_new_fields
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.post(
+            "/projects/",
+            json={
+                "name": "Project With Filters",
+                "filters": [{"field": "status", "type": "select", "options": ["completed", "failed"]}],
+                "response_columns": ["id", "status", "phone_number", "start_time"],
+            },
+        )
+
+        assert response.status_code == 201
+        data = response.json()
+        assert data["filters"] is not None
+        assert data["response_columns"] == ["id", "status", "phone_number", "start_time"]
+
+
+@pytest.mark.asyncio
+async def test_update_project_with_filters_and_response_columns(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_project_response_with_new_fields: ProjectResponse,
+) -> None:
+    """Test updating a project with filters and response_columns."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.update_project.return_value = mock_project_response_with_new_fields
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.put(
+            f"/projects/{mock_project_response_with_new_fields.id}",
+            json={
+                "filters": [{"field": "language", "type": "select", "options": ["RU", "UZ"]}],
+                "response_columns": ["id", "status"],
+            },
+        )
+
+        assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_list_projects_response_includes_filters_and_response_columns(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_project_response_with_new_fields: ProjectResponse,
+) -> None:
+    """Test that list projects response items include filters and response_columns."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_projects.return_value = ProjectListResponse(
+            items=[mock_project_response_with_new_fields],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get("/projects/")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert len(data["items"]) == 1
+        item = data["items"][0]
+        assert "filters" in item
+        assert "response_columns" in item
+
+
+# ==================== Project Schema Validation Tests (Task 027) ====================
+
+
+class TestProjectSchemaFiltersValidation:
+    """Tests for ProjectBase/ProjectCreate/ProjectUpdate filters field validation."""
+
+    def test_filters_none_accepted(self) -> None:
+        """filters=None is accepted (default)."""
+        from app.schemas.project import ProjectCreate
+
+        project = ProjectCreate(name="Test")
+        assert project.filters is None
+
+    def test_filters_list_of_dicts_accepted(self) -> None:
+        """filters as a list of dicts is accepted."""
+        from app.schemas.project import ProjectCreate
+
+        filters_data: list[dict[str, Any]] = [
+            {"field": "status", "type": "select", "options": ["completed"]},
+        ]
+        project = ProjectCreate(name="Test", filters=filters_data)
+        assert project.filters == filters_data
+
+    def test_filters_empty_list_accepted(self) -> None:
+        """filters as an empty list is accepted."""
+        from app.schemas.project import ProjectCreate
+
+        project = ProjectCreate(name="Test", filters=[])
+        assert project.filters == []
+
+    def test_filters_string_rejected(self) -> None:
+        """filters as a plain string is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate(name="Test", filters="not a list")  # type: ignore[arg-type]
+
+    def test_filters_int_rejected(self) -> None:
+        """filters as an int is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate(name="Test", filters=123)  # type: ignore[arg-type]
+
+    def test_filters_dict_rejected(self) -> None:
+        """filters as a plain dict (not a list) is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate(name="Test", filters={"field": "status"})  # type: ignore[arg-type]
+
+    def test_filters_list_of_non_dicts_rejected(self) -> None:
+        """filters as a list of non-dict items is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate.model_validate({"name": "Test", "filters": ["a", "b"]})
+
+
+class TestProjectSchemaResponseColumnsValidation:
+    """Tests for ProjectBase/ProjectCreate/ProjectUpdate response_columns field validation."""
+
+    def test_response_columns_none_accepted(self) -> None:
+        """response_columns=None is accepted (default)."""
+        from app.schemas.project import ProjectCreate
+
+        project = ProjectCreate(name="Test")
+        assert project.response_columns is None
+
+    def test_response_columns_list_of_strings_accepted(self) -> None:
+        """response_columns as a list of strings is accepted."""
+        from app.schemas.project import ProjectCreate
+
+        cols = ["id", "status", "phone_number"]
+        project = ProjectCreate(name="Test", response_columns=cols)
+        assert project.response_columns == cols
+
+    def test_response_columns_empty_list_accepted(self) -> None:
+        """response_columns as an empty list is accepted."""
+        from app.schemas.project import ProjectCreate
+
+        project = ProjectCreate(name="Test", response_columns=[])
+        assert project.response_columns == []
+
+    def test_response_columns_string_rejected(self) -> None:
+        """response_columns as a plain string is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate(name="Test", response_columns="not a list")  # type: ignore[arg-type]
+
+    def test_response_columns_int_rejected(self) -> None:
+        """response_columns as an int is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate(name="Test", response_columns=123)  # type: ignore[arg-type]
+
+    def test_response_columns_list_of_ints_rejected(self) -> None:
+        """response_columns as a list of ints is rejected."""
+        from pydantic import ValidationError
+
+        from app.schemas.project import ProjectCreate
+
+        with pytest.raises(ValidationError):
+            ProjectCreate.model_validate({"name": "Test", "response_columns": [1, 2, 3]})
+
+    def test_response_columns_default_constant_matches_interaction_fields(self) -> None:
+        """INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS matches InteractionShortResponse fields."""
+        from app.schemas.interaction import InteractionShortResponse
+
+        model_fields = set(InteractionShortResponse.model_fields.keys())
+        default_fields = set(INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS)
+        assert default_fields == model_fields
+
+
+class TestProjectUpdateNewFields:
+    """Tests for ProjectUpdate schema with filters and response_columns."""
+
+    def test_update_filters_only(self) -> None:
+        """Updating only filters is accepted."""
+        from app.schemas.project import ProjectUpdate
+
+        data = ProjectUpdate(filters=[{"field": "status", "type": "select"}])
+        dump = data.model_dump(exclude_unset=True)
+        assert "filters" in dump
+        assert "response_columns" not in dump
+
+    def test_update_response_columns_only(self) -> None:
+        """Updating only response_columns is accepted."""
+        from app.schemas.project import ProjectUpdate
+
+        data = ProjectUpdate(response_columns=["id", "status"])
+        dump = data.model_dump(exclude_unset=True)
+        assert "response_columns" in dump
+        assert "filters" not in dump
+
+    def test_update_both_new_fields(self) -> None:
+        """Updating both filters and response_columns is accepted."""
+        from app.schemas.project import ProjectUpdate
+
+        data = ProjectUpdate(
+            filters=[{"field": "status", "type": "select"}],
+            response_columns=["id", "status"],
+        )
+        dump = data.model_dump(exclude_unset=True)
+        assert "filters" in dump
+        assert "response_columns" in dump
