@@ -425,6 +425,8 @@ async def test_list_interactions_with_filters(
     mock_db_session: MagicMock,
 ) -> None:
     """Test that list interactions respects filter parameters."""
+    from app.services.project import ProjectNotFoundError
+
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -435,6 +437,10 @@ async def test_list_interactions_with_filters(
             limit=20,
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             f"/interactions?project_id={project_id}&status=completed&source=ROBOT&dialog_type=RASA"
@@ -483,6 +489,8 @@ async def test_list_interactions_all_filters_forwarded(
     mock_db_session: MagicMock,
 ) -> None:
     """Test that ALL filter parameters are correctly parsed and forwarded to service."""
+    from app.services.project import ProjectNotFoundError
+
     project_id = uuid4()
     channel_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
@@ -494,6 +502,10 @@ async def test_list_interactions_all_filters_forwarded(
             limit=20,
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             "/interactions"
@@ -1718,6 +1730,8 @@ async def test_list_interactions_message_content_search_combined_with_other_filt
     mock_db_session: MagicMock,
 ) -> None:
     """Test that message_content_search works together with other filter parameters."""
+    from app.services.project import ProjectNotFoundError
+
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -1728,6 +1742,10 @@ async def test_list_interactions_message_content_search_combined_with_other_filt
             limit=20,
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             f"/interactions?project_id={project_id}&status=completed&message_content_search=hello"
@@ -2003,6 +2021,339 @@ class TestLlmMetaResponseIsRag:
 
 
 # ==================== DeltamMetaResponse.meta_data Tests (Task 026) ====================
+
+
+# ==================== Dynamic Response Columns Tests (Task 027) ====================
+
+
+class TestInteractionServiceTrimItems:
+    """Tests for InteractionService.trim_items static method."""
+
+    @staticmethod
+    def _build_short(**overrides: Any) -> InteractionShortResponse:
+        defaults: dict[str, Any] = {
+            "id": uuid4(),
+            "type": EntityType.VOICE,
+            "source": SourceType.ROBOT,
+            "status": "completed",
+            "start_time": datetime(2024, 1, 1, 10, 0, 0),
+            "end_time": datetime(2024, 1, 1, 10, 5, 0),
+            "duration": 300,
+            "dialog_length": 5,
+            "phone_number": "+1234567890",
+            "result_call": "success",
+            "rating": None,
+            "feedback": None,
+            "is_empty": False,
+            "is_problem": False,
+            "is_error": False,
+            "is_transfered_to_operator": False,
+            "language": None,
+            "project_id": uuid4(),
+            "channel_id": uuid4(),
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+        }
+        defaults.update(overrides)
+        return InteractionShortResponse(**defaults)
+
+    def test_trim_items_returns_only_specified_columns(self) -> None:
+        """trim_items returns dicts with only the specified columns."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        result = InteractionService.trim_items([item], ["id", "status", "phone_number"])
+        assert len(result) == 1
+        assert set(result[0].keys()) == {"id", "status", "phone_number"}
+
+    def test_trim_items_always_includes_id(self) -> None:
+        """trim_items always includes 'id' even if not in response_columns."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        result = InteractionService.trim_items([item], ["status"])
+        assert "id" in result[0]
+
+    def test_trim_items_ignores_invalid_columns(self) -> None:
+        """trim_items silently ignores column names not in InteractionShortResponse."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        result = InteractionService.trim_items([item], ["id", "status", "nonexistent_field", "bogus"])
+        assert set(result[0].keys()) == {"id", "status"}
+
+    def test_trim_items_empty_columns_returns_only_id(self) -> None:
+        """trim_items with empty list returns only 'id'."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        result = InteractionService.trim_items([item], [])
+        assert set(result[0].keys()) == {"id"}
+
+    def test_trim_items_all_columns_returns_full_response(self) -> None:
+        """trim_items with all valid columns returns all fields."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        all_fields = list(InteractionShortResponse.model_fields.keys())
+        result = InteractionService.trim_items([item], all_fields)
+        assert set(result[0].keys()) == set(all_fields)
+
+    def test_trim_items_multiple_items(self) -> None:
+        """trim_items trims multiple items consistently."""
+        from app.services.interaction import InteractionService
+
+        items = [self._build_short(), self._build_short()]
+        result = InteractionService.trim_items(items, ["id", "status"])
+        assert len(result) == 2
+        for r in result:
+            assert set(r.keys()) == {"id", "status"}
+
+    def test_trim_items_serializes_uuid_as_string(self) -> None:
+        """trim_items serializes UUIDs as strings (mode='json')."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        result = InteractionService.trim_items([item], ["id", "project_id"])
+        assert isinstance(result[0]["id"], str)
+        assert isinstance(result[0]["project_id"], str)
+
+    def test_trim_items_serializes_datetime_as_string(self) -> None:
+        """trim_items serializes datetimes as ISO strings (mode='json')."""
+        from app.services.interaction import InteractionService
+
+        item = self._build_short()
+        result = InteractionService.trim_items([item], ["id", "start_time", "created_at"])
+        assert isinstance(result[0]["start_time"], str)
+        assert isinstance(result[0]["created_at"], str)
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_trimmed_response_when_project_has_response_columns(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions returns trimmed response when project has response_columns."""
+    from app.schemas.project import ProjectResponse
+    from app.services.interaction import InteractionService as RealInteractionService
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Test Project",
+        archived=False,
+        response_columns=["id", "status", "phone_number"],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mock_interaction_service.trim_items = RealInteractionService.trim_items
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["items"]) == 1
+        assert set(data["items"][0].keys()) == {"id", "status", "phone_number"}
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_full_response_when_response_columns_is_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions returns full response when project has no response_columns."""
+    from app.schemas.project import ProjectResponse
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Test Project",
+        archived=False,
+        response_columns=None,
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["items"]) == 1
+        all_fields = set(InteractionShortResponse.model_fields.keys())
+        assert set(data["items"][0].keys()) == all_fields
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_full_response_when_response_columns_is_empty(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions returns full response when response_columns is empty list."""
+    from app.schemas.project import ProjectResponse
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Test Project",
+        archived=False,
+        response_columns=[],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        all_fields = set(InteractionShortResponse.model_fields.keys())
+        assert set(data["items"][0].keys()) == all_fields
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_full_response_when_no_project_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions returns full response when no project_id filter is given."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data["items"]) == 1
+        all_fields = set(InteractionShortResponse.model_fields.keys())
+        assert set(data["items"][0].keys()) == all_fields
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_trimmed_response_invalid_columns_ignored(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that invalid column names in response_columns are silently ignored."""
+    from app.schemas.project import ProjectResponse
+    from app.services.interaction import InteractionService as RealInteractionService
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Test Project",
+        archived=False,
+        response_columns=["id", "status", "nonexistent_field", "bogus_column"],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mock_interaction_service.trim_items = RealInteractionService.trim_items
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert set(data["items"][0].keys()) == {"id", "status"}
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_trimmed_response_id_always_present(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that 'id' is always present in trimmed response even if not in response_columns."""
+    from app.schemas.project import ProjectResponse
+    from app.services.interaction import InteractionService as RealInteractionService
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Test Project",
+        archived=False,
+        response_columns=["status", "phone_number"],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mock_interaction_service.trim_items = RealInteractionService.trim_items
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "id" in data["items"][0]
+        assert set(data["items"][0].keys()) == {"id", "status", "phone_number"}
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_project_not_found_returns_full_response(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that if project is not found, full response is returned (no error)."""
+    from app.services.project import ProjectNotFoundError
+
+    project_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+        assert response.status_code == 200
+        data = response.json()
+        all_fields = set(InteractionShortResponse.model_fields.keys())
+        assert set(data["items"][0].keys()) == all_fields
 
 
 class TestDeltamMetaResponseMetaData:

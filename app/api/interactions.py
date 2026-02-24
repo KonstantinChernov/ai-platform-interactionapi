@@ -1,15 +1,18 @@
 """Interactions API endpoints for RASA and LLM interactions."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 
 from app.api.deps import DbSession
 from app.infra.db.models.enums import DialogType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.schemas.interaction import InteractionDetailResponse, InteractionListResponse
 from app.services.interaction import InteractionNotFoundError, InteractionService
+from app.services.project import ProjectNotFoundError, ProjectService
 
 router = APIRouter(prefix="/interactions", tags=["Interactions"])
 
@@ -23,7 +26,9 @@ router = APIRouter(prefix="/interactions", tags=["Interactions"])
         401: {"description": "Unauthorized", "model": ErrorResponse},
     },
     summary="List Interactions",
-    description="Get paginated list of all interactions (RASA + LLM) with optional filters.",
+    description="Get paginated list of all interactions (RASA + LLM) with optional filters. "
+    "When project_id is provided, the response fields are trimmed based on "
+    "the project's response_columns setting.",
 )
 async def list_interactions(
     db: DbSession,
@@ -47,10 +52,10 @@ async def list_interactions(
     message_content_search: str | None = Query(
         default=None, description="Search interactions by message content (case-insensitive partial match)"
     ),
-) -> InteractionListResponse:
+) -> InteractionListResponse | Any:
     """Get paginated list of all interactions."""
     service = InteractionService(db)
-    return await service.list_interactions(
+    result = await service.list_interactions(
         offset=offset,
         limit=limit,
         dialog_type=dialog_type,
@@ -70,6 +75,24 @@ async def list_interactions(
         is_transfered_to_operator=is_transfered_to_operator,
         message_content_search=message_content_search,
     )
+
+    if project_id is not None:
+        try:
+            project = await ProjectService(db).get_project(project_id)
+            if project.response_columns:
+                trimmed_items = service.trim_items(result.items, project.response_columns)
+                return JSONResponse(
+                    content={
+                        "items": trimmed_items,
+                        "total": result.total,
+                        "offset": result.offset,
+                        "limit": result.limit,
+                    }
+                )
+        except ProjectNotFoundError:
+            pass
+
+    return result
 
 
 @router.get(

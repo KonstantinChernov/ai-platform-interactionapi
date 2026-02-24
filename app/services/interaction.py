@@ -1,6 +1,7 @@
 """Interaction service layer for business logic."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +37,16 @@ class InteractionService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
         self._repo = InteractionRepository(session)
+
+    @staticmethod
+    def trim_items(items: list[InteractionShortResponse], response_columns: list[str]) -> list[dict[str, Any]]:
+        """Trim InteractionShortResponse items to only include specified columns.
+
+        Always includes 'id'. Invalid column names are silently ignored.
+        """
+        valid_fields = set(InteractionShortResponse.model_fields.keys())
+        include = {"id"} | {c for c in response_columns if c in valid_fields}
+        return [item.model_dump(mode="json", include=include) for item in items]
 
     async def get_interaction(self, interaction_id: UUID) -> InteractionDetailResponse:
         """Get an interaction by ID with full details (metas loaded based on project)."""
