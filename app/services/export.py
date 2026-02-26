@@ -195,14 +195,23 @@ class ExportService:
         phone_number: str | None = None,
         status: str | None = None,
         source: SourceType | None = None,
-        result_call: str | None = None,
+        result_call: list[str] | None = None,
         is_autoban: bool | None = None,
         is_autocensor: bool | None = None,
         language: LanguageType | None = None,
         dialog_length: int | None = None,
+        dialog_length_min: int | None = None,
+        dialog_length_max: int | None = None,
         is_rag: bool | None = None,
         is_transfered_to_operator: bool | None = None,
         message_content_search: str | None = None,
+        aiph_scenario_path: str | None = None,
+        hangup_reason: str | None = None,
+        tts_score: list[int] | None = None,
+        asr_score: list[int] | None = None,
+        script_score: list[int] | None = None,
+        ai_score: list[int] | None = None,
+        reviewer_id: UUID | None = None,
     ) -> bytes:
         """Fetch interactions with messages/QC and generate XLSX bytes."""
         interactions = await self._repo.get_for_export(
@@ -219,9 +228,18 @@ class ExportService:
             is_autocensor=is_autocensor,
             language=language,
             dialog_length=dialog_length,
+            dialog_length_min=dialog_length_min,
+            dialog_length_max=dialog_length_max,
             is_rag=is_rag,
             is_transfered_to_operator=is_transfered_to_operator,
             message_content_search=message_content_search,
+            aiph_scenario_path=aiph_scenario_path,
+            hangup_reason=hangup_reason,
+            tts_score=tts_score,
+            asr_score=asr_score,
+            script_score=script_score,
+            ai_score=ai_score,
+            reviewer_id=reviewer_id,
         )
 
         wb = Workbook()

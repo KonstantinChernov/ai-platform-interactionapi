@@ -596,11 +596,7 @@ async def test_export_dialogs_with_filters(
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         await test_client.get(
-            f"/interactions/export/dialogs"
-            f"?project_id={project_id}"
-            f"&status=completed"
-            f"&source=ROBOT"
-            f"&dialog_type=LLM"
+            f"/interactions/export/dialogs?project_id={project_id}&status=completed&source=ROBOT&dialog_type=LLM"
         )
 
         call_kwargs = mock_service.export_dialogs_xlsx.call_args.kwargs
@@ -622,7 +618,7 @@ async def test_export_dialogs_with_date_filters(
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get(
-            "/interactions/export/dialogs" "?start_date=2026-01-13T20:00:00.000Z" "&end_date=2026-01-14T20:00:00.000Z"
+            "/interactions/export/dialogs?start_date=2026-01-13T20:00:00.000Z&end_date=2026-01-14T20:00:00.000Z"
         )
 
         assert response.status_code == 200
@@ -738,7 +734,7 @@ async def test_export_dialogs_all_filters_forwarded(
         assert kw["phone_number"] == "+123"
         assert kw["status"] == "completed"
         assert kw["source"] == SourceType.ROBOT
-        assert kw["result_call"] == "success"
+        assert kw["result_call"] == ["success"]
         assert kw["is_autoban"] is True
         assert kw["is_autocensor"] is False
         assert kw["language"] == LanguageType.RU
