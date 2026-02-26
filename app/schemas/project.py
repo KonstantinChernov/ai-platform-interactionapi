@@ -18,6 +18,8 @@ INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS: list[str] = [
     "duration",
     "dialog_length",
     "phone_number",
+    "aiph_scenario_path",
+    "hangup_reason",
     "result_call",
     "rating",
     "feedback",
@@ -29,6 +31,9 @@ INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS: list[str] = [
     "project_id",
     "channel_id",
     "created_at",
+    "duration_info",
+    "score",
+    "annotator_id",
 ]
 
 

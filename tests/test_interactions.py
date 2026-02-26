@@ -16,6 +16,7 @@ from app.main import app
 from app.schemas.interaction import (
     ChannelShortResponse,
     DeltamMetaResponse,
+    DurationInfo,
     GenesysMetaResponse,
     InteractionDetailResponse,
     InteractionListResponse,
@@ -24,6 +25,7 @@ from app.schemas.interaction import (
     MessageResponse,
     ProjectShortResponse,
     RasaMetaResponse,
+    ScoreInfo,
 )
 
 
@@ -46,6 +48,8 @@ def mock_interaction_short_response() -> InteractionShortResponse:
         duration=300,
         dialog_length=0,
         phone_number="+1234567890",
+        aiph_scenario_path="/scenario/test",
+        hangup_reason="User",
         result_call="success",
         rating=None,
         feedback=None,
@@ -57,6 +61,9 @@ def mock_interaction_short_response() -> InteractionShortResponse:
         project_id=uuid4(),
         channel_id=uuid4(),
         created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
+        score=None,
+        annotator_id=None,
     )
 
 
@@ -103,6 +110,9 @@ def mock_rasa_interaction_detail_response() -> InteractionDetailResponse:
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
@@ -162,6 +172,9 @@ def mock_rasa_interaction_with_deltam_meta() -> InteractionDetailResponse:
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
@@ -229,6 +242,9 @@ def mock_llm_interaction_detail_response() -> InteractionDetailResponse:
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 11, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=600),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
@@ -290,6 +306,9 @@ def mock_llm_interaction_with_genesys_meta() -> InteractionDetailResponse:
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 11, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=600),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
@@ -613,6 +632,7 @@ async def test_list_interactions_filter_by_phone_number_returns_matching_items(
         project_id=project_id,
         channel_id=channel_id,
         created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
     )
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -1359,6 +1379,7 @@ async def test_list_interactions_response_includes_language_field(
         project_id=uuid4(),
         channel_id=uuid4(),
         created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=5, duration_seconds=300),
     )
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -1405,6 +1426,7 @@ async def test_list_interactions_response_includes_is_transfered_to_operator_fie
         project_id=uuid4(),
         channel_id=uuid4(),
         created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=5, duration_seconds=300),
     )
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -1512,6 +1534,7 @@ class TestInteractionShortResponseNewFields:
             "project_id": uuid4(),
             "channel_id": uuid4(),
             "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "duration_info": DurationInfo(phrase_count=0, duration_seconds=300),
         }
         defaults.update(overrides)
         return InteractionShortResponse(**defaults)
@@ -2052,6 +2075,7 @@ class TestInteractionServiceTrimItems:
             "project_id": uuid4(),
             "channel_id": uuid4(),
             "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "duration_info": DurationInfo(phrase_count=5, duration_seconds=300),
         }
         defaults.update(overrides)
         return InteractionShortResponse(**defaults)
@@ -2494,6 +2518,9 @@ async def test_get_interaction_response_deltam_meta_meta_data_null(
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
@@ -2521,3 +2548,465 @@ async def test_get_interaction_response_deltam_meta_meta_data_null(
 
         assert response.status_code == 200
         assert data["deltam_meta"]["meta_data"] is None
+
+
+# ==================== Task 028: Figma-Aligned Response Fields Tests ====================
+
+
+class TestDurationInfoSchema:
+    """Tests for DurationInfo schema validation."""
+
+    def test_valid_duration_info(self) -> None:
+        """DurationInfo with both fields is accepted."""
+        d = DurationInfo(phrase_count=5, duration_seconds=300)
+        assert d.phrase_count == 5
+        assert d.duration_seconds == 300
+
+    def test_duration_seconds_nullable(self) -> None:
+        """DurationInfo with null duration_seconds is accepted."""
+        d = DurationInfo(phrase_count=5, duration_seconds=None)
+        assert d.phrase_count == 5
+        assert d.duration_seconds is None
+
+    def test_phrase_count_required(self) -> None:
+        """DurationInfo without phrase_count is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            DurationInfo(duration_seconds=300)  # type: ignore[call-arg]
+
+    def test_phrase_count_wrong_type_rejected(self) -> None:
+        """DurationInfo with non-int phrase_count is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            DurationInfo(phrase_count="not_int", duration_seconds=300)  # type: ignore[arg-type]
+
+    def test_duration_seconds_wrong_type_rejected(self) -> None:
+        """DurationInfo with non-int duration_seconds is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            DurationInfo(phrase_count=5, duration_seconds="not_int")  # type: ignore[arg-type]
+
+
+class TestScoreInfoSchema:
+    """Tests for ScoreInfo schema validation."""
+
+    def test_all_scores_present(self) -> None:
+        """ScoreInfo with all scores set."""
+        s = ScoreInfo(tts=4.5, asr=3.0, script=5.0)
+        assert s.tts == 4.5
+        assert s.asr == 3.0
+        assert s.script == 5.0
+
+    def test_all_scores_null(self) -> None:
+        """ScoreInfo with all scores null."""
+        s = ScoreInfo(tts=None, asr=None, script=None)
+        assert s.tts is None
+        assert s.asr is None
+        assert s.script is None
+
+    def test_partial_scores(self) -> None:
+        """ScoreInfo with some scores null and others set."""
+        s = ScoreInfo(tts=4.5, asr=None, script=3.0)
+        assert s.tts == 4.5
+        assert s.asr is None
+        assert s.script == 3.0
+
+    def test_defaults_are_none(self) -> None:
+        """ScoreInfo defaults all scores to None."""
+        s = ScoreInfo()
+        assert s.tts is None
+        assert s.asr is None
+        assert s.script is None
+
+    def test_score_wrong_type_rejected(self) -> None:
+        """ScoreInfo with non-numeric score is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            ScoreInfo(tts="not_a_number")  # type: ignore[arg-type]
+
+
+class TestInteractionShortResponseFigmaFields:
+    """Tests for new Figma-aligned fields on InteractionShortResponse."""
+
+    def _build_short(self, **overrides: Any) -> InteractionShortResponse:
+        defaults: dict[str, Any] = {
+            "id": uuid4(),
+            "type": EntityType.VOICE,
+            "source": SourceType.ROBOT,
+            "status": "completed",
+            "start_time": datetime(2024, 1, 1, 10, 0, 0),
+            "end_time": datetime(2024, 1, 1, 10, 5, 0),
+            "duration": 300,
+            "dialog_length": 5,
+            "phone_number": "+1234567890",
+            "aiph_scenario_path": "/scenario/path",
+            "hangup_reason": "User",
+            "result_call": "success",
+            "rating": None,
+            "feedback": None,
+            "is_empty": False,
+            "is_problem": False,
+            "is_error": False,
+            "is_transfered_to_operator": False,
+            "language": None,
+            "project_id": uuid4(),
+            "channel_id": uuid4(),
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "duration_info": DurationInfo(phrase_count=5, duration_seconds=300),
+            "score": None,
+            "annotator_id": None,
+        }
+        defaults.update(overrides)
+        return InteractionShortResponse(**defaults)
+
+    def test_aiph_scenario_path_present(self) -> None:
+        """aiph_scenario_path is present in response."""
+        resp = self._build_short(aiph_scenario_path="/scenario/test")
+        assert resp.aiph_scenario_path == "/scenario/test"
+
+    def test_aiph_scenario_path_nullable(self) -> None:
+        """aiph_scenario_path can be None."""
+        resp = self._build_short(aiph_scenario_path=None)
+        assert resp.aiph_scenario_path is None
+
+    def test_hangup_reason_user(self) -> None:
+        """hangup_reason='User' is accepted."""
+        resp = self._build_short(hangup_reason="User")
+        assert resp.hangup_reason == "User"
+
+    def test_hangup_reason_robot(self) -> None:
+        """hangup_reason='Robot' is accepted."""
+        resp = self._build_short(hangup_reason="Robot")
+        assert resp.hangup_reason == "Robot"
+
+    def test_hangup_reason_nullable(self) -> None:
+        """hangup_reason can be None."""
+        resp = self._build_short(hangup_reason=None)
+        assert resp.hangup_reason is None
+
+    def test_duration_info_present(self) -> None:
+        """duration_info is a DurationInfo object."""
+        resp = self._build_short()
+        assert isinstance(resp.duration_info, DurationInfo)
+        assert resp.duration_info.phrase_count == 5
+        assert resp.duration_info.duration_seconds == 300
+
+    def test_score_with_values(self) -> None:
+        """score field contains ScoreInfo with values."""
+        score = ScoreInfo(tts=4.5, asr=3.0, script=5.0)
+        resp = self._build_short(score=score)
+        assert resp.score is not None
+        assert resp.score.tts == 4.5
+        assert resp.score.asr == 3.0
+        assert resp.score.script == 5.0
+
+    def test_score_nullable(self) -> None:
+        """score is None when no QC record exists."""
+        resp = self._build_short(score=None)
+        assert resp.score is None
+
+    def test_annotator_id_with_value(self) -> None:
+        """annotator_id is a UUID when QC record has reviewer_id."""
+        reviewer = uuid4()
+        resp = self._build_short(annotator_id=reviewer)
+        assert resp.annotator_id == reviewer
+
+    def test_annotator_id_nullable(self) -> None:
+        """annotator_id is None when no QC record exists."""
+        resp = self._build_short(annotator_id=None)
+        assert resp.annotator_id is None
+
+    def test_annotator_id_wrong_type_rejected(self) -> None:
+        """annotator_id with non-UUID string is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(annotator_id="not-a-uuid")
+
+    def test_duration_info_required(self) -> None:
+        """duration_info is required (no default)."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            InteractionShortResponse(
+                id=uuid4(),
+                type=EntityType.VOICE,
+                source=SourceType.ROBOT,
+                project_id=uuid4(),
+                created_at=datetime(2024, 1, 1, 10, 0, 0),
+            )  # type: ignore[call-arg]
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_figma_fields(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions response includes all Figma-aligned fields."""
+    reviewer_id = uuid4()
+    item = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        status="completed",
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        duration=300,
+        dialog_length=5,
+        phone_number="+1234567890",
+        aiph_scenario_path="/scenario/test",
+        hangup_reason="User",
+        result_call="success",
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        is_transfered_to_operator=False,
+        language=None,
+        project_id=uuid4(),
+        channel_id=uuid4(),
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=5, duration_seconds=300),
+        score=ScoreInfo(tts=4.5, asr=3.0, script=5.0),
+        annotator_id=reviewer_id,
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        resp_item = data["items"][0]
+        assert resp_item["aiph_scenario_path"] == "/scenario/test"
+        assert resp_item["hangup_reason"] == "User"
+        assert resp_item["duration_info"]["phrase_count"] == 5
+        assert resp_item["duration_info"]["duration_seconds"] == 300
+        assert resp_item["score"]["tts"] == 4.5
+        assert resp_item["score"]["asr"] == 3.0
+        assert resp_item["score"]["script"] == 5.0
+        assert resp_item["annotator_id"] == str(reviewer_id)
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_figma_fields_null_when_no_qc(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_short_response: InteractionShortResponse,
+) -> None:
+    """Test that score and annotator_id are null when no QC record exists."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[mock_interaction_short_response],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        resp_item = data["items"][0]
+        assert resp_item["score"] is None
+        assert resp_item["annotator_id"] is None
+        assert "duration_info" in resp_item
+        assert resp_item["duration_info"]["phrase_count"] == 0
+        assert resp_item["duration_info"]["duration_seconds"] == 300
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_figma_fields(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that get interaction detail includes Figma-aligned fields with QC data."""
+    project_id = uuid4()
+    channel_id = uuid4()
+    reviewer_id = uuid4()
+    detail = InteractionDetailResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        dialog_type="RASA",
+        crm_type=None,
+        project_id=project_id,
+        channel_id=channel_id,
+        aiph_call_id="call-123",
+        aiph_rps_id=None,
+        aiph_rasa_id="rasa-123",
+        aiph_scenario_path="/scenario/prod",
+        aiph_channel=None,
+        status="completed",
+        meta_data=None,
+        metric_steps=None,
+        events=None,
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        audio_url=None,
+        hangup_reason="Robot",
+        result_call="success",
+        duration=300,
+        dialog_length=10,
+        phone_number="+1234567890",
+        payload_name=None,
+        is_interrupted=False,
+        is_fallback=False,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        error_type=None,
+        error_message=None,
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        rating=None,
+        feedback=None,
+        feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
+        feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=10, duration_seconds=300),
+        score=ScoreInfo(tts=4.0, asr=3.5, script=5.0),
+        annotator_id=reviewer_id,
+        messages=[],
+        quality_controls=[],
+        project=ProjectShortResponse(id=project_id, name="Test Project"),
+        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        deltam_meta=None,
+        genesys_meta=None,
+        rasa_meta=None,
+        llm_meta=None,
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = detail
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{detail.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["hangup_reason"] == "Robot"
+        assert data["duration_info"]["phrase_count"] == 10
+        assert data["duration_info"]["duration_seconds"] == 300
+        assert data["score"]["tts"] == 4.0
+        assert data["score"]["asr"] == 3.5
+        assert data["score"]["script"] == 5.0
+        assert data["annotator_id"] == str(reviewer_id)
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_figma_fields_null_without_qc(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that detail score/annotator are null when no QC record."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["score"] is None
+        assert data["annotator_id"] is None
+        assert data["duration_info"]["phrase_count"] == 0
+        assert data["duration_info"]["duration_seconds"] == 300
+
+
+class TestInteractionServiceExtractScoreAndAnnotator:
+    """Tests for InteractionService._extract_score_and_annotator."""
+
+    def test_empty_qc_list_returns_none(self) -> None:
+        """Empty quality_controls list returns (None, None)."""
+        from app.services.interaction import InteractionService
+
+        score, annotator_id = InteractionService._extract_score_and_annotator([])
+        assert score is None
+        assert annotator_id is None
+
+    def test_qc_with_all_scores(self) -> None:
+        """QC record with all scores produces ScoreInfo with values."""
+        from app.services.interaction import InteractionService
+
+        qc = MagicMock()
+        qc.tts_score = 4.5
+        qc.asr_score = 3.0
+        qc.script_score = 5.0
+        qc.reviewer_id = uuid4()
+
+        score, annotator_id = InteractionService._extract_score_and_annotator([qc])
+        assert score is not None
+        assert score.tts == 4.5
+        assert score.asr == 3.0
+        assert score.script == 5.0
+        assert annotator_id == qc.reviewer_id
+
+    def test_qc_with_null_scores(self) -> None:
+        """QC record with null scores produces ScoreInfo with None values."""
+        from app.services.interaction import InteractionService
+
+        qc = MagicMock()
+        qc.tts_score = None
+        qc.asr_score = None
+        qc.script_score = None
+        qc.reviewer_id = None
+
+        score, annotator_id = InteractionService._extract_score_and_annotator([qc])
+        assert score is not None
+        assert score.tts is None
+        assert score.asr is None
+        assert score.script is None
+        assert annotator_id is None
+
+    def test_qc_with_partial_scores(self) -> None:
+        """QC record with some scores null."""
+        from app.services.interaction import InteractionService
+
+        qc = MagicMock()
+        qc.tts_score = 4.5
+        qc.asr_score = None
+        qc.script_score = 3.0
+        qc.reviewer_id = uuid4()
+
+        score, annotator_id = InteractionService._extract_score_and_annotator([qc])
+        assert score is not None
+        assert score.tts == 4.5
+        assert score.asr is None
+        assert score.script == 3.0
+
+    def test_multiple_qc_records_uses_first(self) -> None:
+        """When multiple QC records exist, uses the first one."""
+        from app.services.interaction import InteractionService
+
+        qc1 = MagicMock()
+        qc1.tts_score = 4.5
+        qc1.asr_score = 3.0
+        qc1.script_score = 5.0
+        qc1.reviewer_id = uuid4()
+
+        qc2 = MagicMock()
+        qc2.tts_score = 1.0
+        qc2.asr_score = 1.0
+        qc2.script_score = 1.0
+        qc2.reviewer_id = uuid4()
+
+        score, annotator_id = InteractionService._extract_score_and_annotator([qc1, qc2])
+        assert score is not None
+        assert score.tts == 4.5
+        assert annotator_id == qc1.reviewer_id
