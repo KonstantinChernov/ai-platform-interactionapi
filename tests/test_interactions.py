@@ -551,7 +551,7 @@ async def test_list_interactions_all_filters_forwarded(
         assert call_kwargs["phone_number"] == "+1234567890"
         assert call_kwargs["status"] == "completed"
         assert call_kwargs["source"] == SourceType.ROBOT
-        assert call_kwargs["result_call"] == "success"
+        assert call_kwargs["result_call"] == ["success"]
         assert call_kwargs["offset"] == 5
         assert call_kwargs["limit"] == 10
 
@@ -1315,7 +1315,7 @@ async def test_list_interactions_with_all_new_filters(
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get(
-            "/interactions" "?language=RU" "&dialog_length=3" "&is_rag=true" "&is_transfered_to_operator=false"
+            "/interactions?language=RU&dialog_length=3&is_rag=true&is_transfered_to_operator=false"
         )
 
         assert response.status_code == 200
@@ -3010,3 +3010,953 @@ class TestInteractionServiceExtractScoreAndAnnotator:
         assert score is not None
         assert score.tts == 4.5
         assert annotator_id == qc1.reviewer_id
+
+
+# ==================== RASA Filter Tests (Task 029) ====================
+
+
+class TestRasaFilterRepositoryScenarioPath:
+    """Tests for aiph_scenario_path filter in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_scenario_path_filter(self) -> None:
+        """get_list with aiph_scenario_path produces WHERE clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(aiph_scenario_path="/scenario/test")
+
+        sql = self._extract_sql(mock_session)
+        assert "aiph_scenario_path" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_scenario_path_no_filter(self) -> None:
+        """get_list without aiph_scenario_path does not add WHERE clause for it."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        where_idx = sql.upper().find("WHERE")
+        if where_idx != -1:
+            where_clause = sql.lower()[where_idx:]
+            assert "aiph_scenario_path" not in where_clause
+        # Column appears in SELECT list, but no WHERE filter
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_scenario_path(self) -> None:
+        """get_total_count with aiph_scenario_path produces WHERE clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(aiph_scenario_path="/scenario/test")
+
+        sql = self._extract_sql(mock_session)
+        assert "aiph_scenario_path" in sql.lower()
+
+
+class TestRasaFilterRepositoryHangupReason:
+    """Tests for hangup_reason filter in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_hangup_reason_filter(self) -> None:
+        """get_list with hangup_reason produces WHERE clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(hangup_reason="User")
+
+        sql = self._extract_sql(mock_session)
+        assert "hangup_reason" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_hangup_reason_no_filter(self) -> None:
+        """get_list without hangup_reason does not filter by it."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        where_idx = sql.lower().find("where")
+        if where_idx != -1:
+            where_clause = sql.lower()[where_idx:]
+            assert "hangup_reason" not in where_clause
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_hangup_reason(self) -> None:
+        """get_total_count with hangup_reason produces WHERE clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(hangup_reason="Robot")
+
+        sql = self._extract_sql(mock_session)
+        assert "hangup_reason" in sql.lower()
+
+
+class TestRasaFilterRepositoryDialogLengthRange:
+    """Tests for dialog_length range filter (min/max) in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_dialog_length_min(self) -> None:
+        """get_list with dialog_length_min produces >= filter."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(dialog_length_min=5)
+
+        sql = self._extract_sql(mock_session)
+        assert "dialog_length" in sql.lower()
+        assert ">=" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_dialog_length_max(self) -> None:
+        """get_list with dialog_length_max produces <= filter."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(dialog_length_max=20)
+
+        sql = self._extract_sql(mock_session)
+        assert "dialog_length" in sql.lower()
+        assert "<=" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_both_dialog_length_min_and_max(self) -> None:
+        """get_list with both min and max produces range filter."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(dialog_length_min=5, dialog_length_max=20)
+
+        sql = self._extract_sql(mock_session)
+        assert ">=" in sql
+        assert "<=" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_dialog_length_range_no_filter(self) -> None:
+        """get_list without dialog_length range params does not add range filters."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        where_idx = sql.upper().find("WHERE")
+        if where_idx != -1:
+            where_clause = sql[where_idx:]
+            assert ">=" not in where_clause or "dialog_length" not in where_clause.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_dialog_length_range(self) -> None:
+        """get_total_count with dialog_length range produces correct filters."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(dialog_length_min=3, dialog_length_max=10)
+
+        sql = self._extract_sql(mock_session)
+        assert ">=" in sql
+        assert "<=" in sql
+
+
+class TestRasaFilterRepositoryResultCallMultiSelect:
+    """Tests for result_call multi-select filter in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_single_result_call(self) -> None:
+        """get_list with single result_call uses IN clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(result_call=["success"])
+
+        sql = self._extract_sql(mock_session)
+        assert "result_call" in sql.lower()
+        assert "IN" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_multiple_result_call(self) -> None:
+        """get_list with multiple result_call values uses IN clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(result_call=["success", "failure", "timeout"])
+
+        sql = self._extract_sql(mock_session)
+        sql_upper = sql.upper()
+        assert "IN" in sql_upper
+        assert "success" in sql
+        assert "failure" in sql
+        assert "timeout" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_result_call_no_in(self) -> None:
+        """get_list without result_call does not produce IN clause for result_call."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        where_idx = sql.upper().find("WHERE")
+        if where_idx != -1:
+            where_clause = sql[where_idx:]
+            assert "result_call" not in where_clause.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_result_call_multi(self) -> None:
+        """get_total_count with result_call uses IN clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(result_call=["success", "noanswer"])
+
+        sql = self._extract_sql(mock_session)
+        assert "IN" in sql.upper()
+
+
+class TestRasaFilterRepositoryScoreFilters:
+    """Tests for score filters (tts/asr/script/ai) in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_tts_score_builds_exists(self) -> None:
+        """get_list with tts_score produces EXISTS subquery on quality_control."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(tts_score=[3])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "interaction_quality_control" in sql.lower()
+        assert "tts_score" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_asr_score_builds_exists(self) -> None:
+        """get_list with asr_score produces EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(asr_score=[1, 2])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "asr_score" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_script_score_builds_exists(self) -> None:
+        """get_list with script_score produces EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(script_score=[2, 3])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "script_score" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_ai_score_builds_exists(self) -> None:
+        """get_list with ai_score produces EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(ai_score=[1])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "ai_score" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_multiple_scores_combined(self) -> None:
+        """get_list with multiple score filters combines them in one EXISTS."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(tts_score=[3], asr_score=[2, 3])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "tts_score" in sql.lower()
+        assert "asr_score" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_scores_no_exists_for_qc(self) -> None:
+        """get_list without score filters does not produce EXISTS on quality_control."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        assert "interaction_quality_control" not in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_score_builds_exists(self) -> None:
+        """get_total_count with score filters produces EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(tts_score=[1, 3])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "tts_score" in sql.lower()
+
+
+class TestRasaFilterRepositoryReviewerId:
+    """Tests for reviewer_id (annotator) filter in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_reviewer_id_builds_exists(self) -> None:
+        """get_list with reviewer_id produces EXISTS subquery on quality_control."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        rid = uuid4()
+        await repo.get_list(reviewer_id=rid)
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "reviewer_id" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_reviewer_id_no_qc_exists(self) -> None:
+        """get_list without reviewer_id does not produce EXISTS on quality_control."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        assert "reviewer_id" not in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_reviewer_id(self) -> None:
+        """get_total_count with reviewer_id produces EXISTS subquery."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        rid = uuid4()
+        await repo.get_total_count(reviewer_id=rid)
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "reviewer_id" in sql.lower()
+
+
+class TestRasaFilterServiceForwarding:
+    """Tests that InteractionService correctly forwards new RASA filter params to repository."""
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_scenario_path(self) -> None:
+        """Service.list_interactions passes aiph_scenario_path to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(aiph_scenario_path="/scenario/test")
+
+        assert mock_repo.get_list.call_args.kwargs["aiph_scenario_path"] == "/scenario/test"
+        assert mock_repo.get_total_count.call_args.kwargs["aiph_scenario_path"] == "/scenario/test"
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_hangup_reason(self) -> None:
+        """Service.list_interactions passes hangup_reason to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(hangup_reason="User")
+
+        assert mock_repo.get_list.call_args.kwargs["hangup_reason"] == "User"
+        assert mock_repo.get_total_count.call_args.kwargs["hangup_reason"] == "User"
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_dialog_length_range(self) -> None:
+        """Service.list_interactions passes dialog_length_min/max to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(dialog_length_min=5, dialog_length_max=20)
+
+        list_kw = mock_repo.get_list.call_args.kwargs
+        count_kw = mock_repo.get_total_count.call_args.kwargs
+        assert list_kw["dialog_length_min"] == 5
+        assert list_kw["dialog_length_max"] == 20
+        assert count_kw["dialog_length_min"] == 5
+        assert count_kw["dialog_length_max"] == 20
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_result_call_list(self) -> None:
+        """Service.list_interactions passes result_call as list to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(result_call=["success", "failure"])
+
+        assert mock_repo.get_list.call_args.kwargs["result_call"] == ["success", "failure"]
+        assert mock_repo.get_total_count.call_args.kwargs["result_call"] == ["success", "failure"]
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_score_filters(self) -> None:
+        """Service.list_interactions passes score filters to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(tts_score=[3], asr_score=[1, 2], script_score=[2], ai_score=[1, 3])
+
+        list_kw = mock_repo.get_list.call_args.kwargs
+        assert list_kw["tts_score"] == [3]
+        assert list_kw["asr_score"] == [1, 2]
+        assert list_kw["script_score"] == [2]
+        assert list_kw["ai_score"] == [1, 3]
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_reviewer_id(self) -> None:
+        """Service.list_interactions passes reviewer_id to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        rid = uuid4()
+        await service.list_interactions(reviewer_id=rid)
+
+        assert mock_repo.get_list.call_args.kwargs["reviewer_id"] == rid
+        assert mock_repo.get_total_count.call_args.kwargs["reviewer_id"] == rid
+
+    @pytest.mark.asyncio
+    async def test_service_new_params_default_none(self) -> None:
+        """Service.list_interactions passes None for all new params when not provided."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions()
+
+        list_kw = mock_repo.get_list.call_args.kwargs
+        assert list_kw["aiph_scenario_path"] is None
+        assert list_kw["hangup_reason"] is None
+        assert list_kw["dialog_length_min"] is None
+        assert list_kw["dialog_length_max"] is None
+        assert list_kw["tts_score"] is None
+        assert list_kw["asr_score"] is None
+        assert list_kw["script_score"] is None
+        assert list_kw["ai_score"] is None
+        assert list_kw["reviewer_id"] is None
+
+
+class TestRasaFilterAPIEndpoint:
+    """Tests for new RASA filter query parameters on GET /interactions."""
+
+    @pytest.fixture
+    def mock_db_session(self) -> MagicMock:
+        return MagicMock(spec=AsyncSession)
+
+    @pytest.fixture
+    async def test_client(self, mock_db_session: MagicMock) -> AsyncGenerator[AsyncClient, None]:
+        from app.api.deps import get_db_session
+
+        async def override() -> AsyncGenerator[AsyncSession, None]:
+            yield mock_db_session
+
+        app.dependency_overrides[get_db_session] = override
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+            yield ac
+        app.dependency_overrides.clear()
+
+    @pytest.mark.asyncio
+    async def test_scenario_path_forwarded(self, test_client: AsyncClient) -> None:
+        """aiph_scenario_path query param is forwarded to service."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?aiph_scenario_path=/scenario/test")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["aiph_scenario_path"] == "/scenario/test"
+
+    @pytest.mark.asyncio
+    async def test_hangup_reason_forwarded(self, test_client: AsyncClient) -> None:
+        """hangup_reason query param is forwarded to service."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?hangup_reason=User")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["hangup_reason"] == "User"
+
+    @pytest.mark.asyncio
+    async def test_dialog_length_range_forwarded(self, test_client: AsyncClient) -> None:
+        """dialog_length_min and dialog_length_max query params are forwarded."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?dialog_length_min=5&dialog_length_max=20")
+
+            assert response.status_code == 200
+            kw = mock_svc.list_interactions.call_args.kwargs
+            assert kw["dialog_length_min"] == 5
+            assert kw["dialog_length_max"] == 20
+
+    @pytest.mark.asyncio
+    async def test_result_call_multi_select_forwarded(self, test_client: AsyncClient) -> None:
+        """result_call multi-select query params are forwarded as list."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?result_call=success&result_call=failure")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["result_call"] == ["success", "failure"]
+
+    @pytest.mark.asyncio
+    async def test_tts_score_multi_select_forwarded(self, test_client: AsyncClient) -> None:
+        """tts_score multi-select query params are forwarded as list of int."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?tts_score=1&tts_score=3")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["tts_score"] == [1, 3]
+
+    @pytest.mark.asyncio
+    async def test_asr_score_forwarded(self, test_client: AsyncClient) -> None:
+        """asr_score query param forwarded."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?asr_score=2")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["asr_score"] == [2]
+
+    @pytest.mark.asyncio
+    async def test_script_score_forwarded(self, test_client: AsyncClient) -> None:
+        """script_score query param forwarded."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?script_score=1&script_score=2&script_score=3")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["script_score"] == [1, 2, 3]
+
+    @pytest.mark.asyncio
+    async def test_ai_score_forwarded(self, test_client: AsyncClient) -> None:
+        """ai_score query param forwarded."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?ai_score=3")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["ai_score"] == [3]
+
+    @pytest.mark.asyncio
+    async def test_reviewer_id_forwarded(self, test_client: AsyncClient) -> None:
+        """reviewer_id query param forwarded as UUID."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            rid = uuid4()
+            response = await test_client.get(f"/interactions?reviewer_id={rid}")
+
+            assert response.status_code == 200
+            assert mock_svc.list_interactions.call_args.kwargs["reviewer_id"] == rid
+
+    @pytest.mark.asyncio
+    async def test_all_new_filters_default_none(self, test_client: AsyncClient) -> None:
+        """New filter params default to None when not provided."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions")
+
+            assert response.status_code == 200
+            kw = mock_svc.list_interactions.call_args.kwargs
+            assert kw["aiph_scenario_path"] is None
+            assert kw["hangup_reason"] is None
+            assert kw["dialog_length_min"] is None
+            assert kw["dialog_length_max"] is None
+            assert kw["tts_score"] is None
+            assert kw["asr_score"] is None
+            assert kw["script_score"] is None
+            assert kw["ai_score"] is None
+            assert kw["reviewer_id"] is None
+
+    @pytest.mark.asyncio
+    async def test_combined_filters(self, test_client: AsyncClient) -> None:
+        """All new filters can be combined with existing ones."""
+        from app.services.project import ProjectNotFoundError
+
+        pid = uuid4()
+        rid = uuid4()
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            mock_psvc = AsyncMock()
+            mock_psvc.get_project.side_effect = ProjectNotFoundError(pid)
+            mp.setattr("app.api.interactions.ProjectService", lambda db: mock_psvc)
+
+            response = await test_client.get(
+                f"/interactions?project_id={pid}"
+                "&start_date=2026-01-01T00:00:00Z"
+                "&end_date=2026-12-31T23:59:59Z"
+                "&phone_number=1234"
+                "&aiph_scenario_path=/scenario/a"
+                "&hangup_reason=Robot"
+                "&dialog_length_min=2"
+                "&dialog_length_max=50"
+                "&result_call=success&result_call=noanswer"
+                "&tts_score=3&asr_score=1&asr_score=2"
+                f"&reviewer_id={rid}"
+            )
+
+            assert response.status_code == 200
+            kw = mock_svc.list_interactions.call_args.kwargs
+            assert kw["project_id"] == pid
+            assert kw["phone_number"] == "1234"
+            assert kw["aiph_scenario_path"] == "/scenario/a"
+            assert kw["hangup_reason"] == "Robot"
+            assert kw["dialog_length_min"] == 2
+            assert kw["dialog_length_max"] == 50
+            assert kw["result_call"] == ["success", "noanswer"]
+            assert kw["tts_score"] == [3]
+            assert kw["asr_score"] == [1, 2]
+            assert kw["reviewer_id"] == rid
+
+    @pytest.mark.asyncio
+    async def test_invalid_dialog_length_min_negative(self, test_client: AsyncClient) -> None:
+        """dialog_length_min with negative value returns 400."""
+        response = await test_client.get("/interactions?dialog_length_min=-1")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_dialog_length_max_negative(self, test_client: AsyncClient) -> None:
+        """dialog_length_max with negative value returns 400."""
+        response = await test_client.get("/interactions?dialog_length_max=-5")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_reviewer_id_format(self, test_client: AsyncClient) -> None:
+        """reviewer_id with invalid UUID format returns 400."""
+        response = await test_client.get("/interactions?reviewer_id=not-a-uuid")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_tts_score_non_int(self, test_client: AsyncClient) -> None:
+        """tts_score with non-integer value returns 400."""
+        response = await test_client.get("/interactions?tts_score=abc")
+        assert response.status_code == 400
+
+
+class TestRasaFilterSchemaValidation:
+    """Tests for InteractionFilterParams schema validation of new fields."""
+
+    def test_aiph_scenario_path_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(aiph_scenario_path="/scenario/x")
+        assert params.aiph_scenario_path == "/scenario/x"
+
+    def test_aiph_scenario_path_too_long_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(aiph_scenario_path="x" * 501)
+
+    def test_hangup_reason_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(hangup_reason="User")
+        assert params.hangup_reason == "User"
+
+    def test_hangup_reason_too_long_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(hangup_reason="x" * 101)
+
+    def test_dialog_length_min_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(dialog_length_min=0)
+        assert params.dialog_length_min == 0
+
+    def test_dialog_length_min_negative_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(dialog_length_min=-1)
+
+    def test_dialog_length_max_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(dialog_length_max=100)
+        assert params.dialog_length_max == 100
+
+    def test_dialog_length_max_negative_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(dialog_length_max=-1)
+
+    def test_result_call_list_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(result_call=["success", "failure"])
+        assert params.result_call == ["success", "failure"]
+
+    def test_result_call_none_default(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams()
+        assert params.result_call is None
+
+    def test_tts_score_list_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(tts_score=[1, 2, 3])
+        assert params.tts_score == [1, 2, 3]
+
+    def test_asr_score_list_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(asr_score=[1])
+        assert params.asr_score == [1]
+
+    def test_script_score_list_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(script_score=[2, 3])
+        assert params.script_score == [2, 3]
+
+    def test_ai_score_list_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(ai_score=[3])
+        assert params.ai_score == [3]
+
+    def test_reviewer_id_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        rid = uuid4()
+        params = InteractionFilterParams(reviewer_id=rid)
+        assert params.reviewer_id == rid
+
+    def test_reviewer_id_invalid_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(reviewer_id="not-a-uuid")  # type: ignore[arg-type]
+
+    def test_all_new_fields_default_none(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams()
+        assert params.aiph_scenario_path is None
+        assert params.hangup_reason is None
+        assert params.dialog_length_min is None
+        assert params.dialog_length_max is None
+        assert params.result_call is None
+        assert params.tts_score is None
+        assert params.asr_score is None
+        assert params.script_score is None
+        assert params.ai_score is None
+        assert params.reviewer_id is None

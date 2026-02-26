@@ -19,7 +19,30 @@ class InteractionFilterParams(BaseModel):
     phone_number: str | None = Field(default=None, max_length=50, description="Filter by phone number (exact match)")
     status: str | None = Field(default=None, max_length=50, description="Filter by status")
     source: SourceType | None = Field(default=None, description="Filter by source (ROBOT/OPERATOR)")
-    result_call: str | None = Field(default=None, description="Filter by result_call (partial match)")
+    result_call: list[str] | None = Field(default=None, description="Filter by result_call (multi-select, exact match)")
+    aiph_scenario_path: str | None = Field(
+        default=None, max_length=500, description="Filter by scenario path (exact match)"
+    )
+    hangup_reason: str | None = Field(default=None, max_length=100, description="Filter by hang up reason (User/Robot)")
+    dialog_length_min: int | None = Field(
+        default=None, ge=0, description="Filter by minimum dialog_length (phrase count)"
+    )
+    dialog_length_max: int | None = Field(
+        default=None, ge=0, description="Filter by maximum dialog_length (phrase count)"
+    )
+    tts_score: list[int] | None = Field(
+        default=None, description="Filter by TTS score values (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    )
+    asr_score: list[int] | None = Field(
+        default=None, description="Filter by ASR score values (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    )
+    script_score: list[int] | None = Field(
+        default=None, description="Filter by Script score values (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    )
+    ai_score: list[int] | None = Field(
+        default=None, description="Filter by AI score values (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    )
+    reviewer_id: UUID | None = Field(default=None, description="Filter by annotator/reviewer ID")
 
 
 class RasaInteractionFilterParams(InteractionFilterParams):

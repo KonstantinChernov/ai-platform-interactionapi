@@ -42,16 +42,43 @@ async def list_interactions(
     phone_number: str | None = Query(default=None, max_length=50, description="Filter by phone number (exact match)"),
     status: str | None = Query(default=None, max_length=50, description="Filter by status"),
     source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
-    result_call: str | None = Query(default=None, max_length=255, description="Filter by result_call (partial match)"),
+    result_call: list[str] | None = Query(
+        default=None, description="Filter by result_call (multi-select, exact match)"
+    ),
     is_autoban: bool | None = Query(default=None, description="Filter by autoban flag (LLM only)"),
     is_autocensor: bool | None = Query(default=None, description="Filter by autocensor flag (LLM only)"),
     language: LanguageType | None = Query(default=None, description="Filter by language (RU/UZ)"),
     dialog_length: int | None = Query(default=None, ge=0, description="Filter by exact dialog_length value"),
+    dialog_length_min: int | None = Query(
+        default=None, ge=0, description="Filter by minimum dialog_length (phrase count)"
+    ),
+    dialog_length_max: int | None = Query(
+        default=None, ge=0, description="Filter by maximum dialog_length (phrase count)"
+    ),
     is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
     is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
     message_content_search: str | None = Query(
         default=None, description="Search interactions by message content (case-insensitive partial match)"
     ),
+    aiph_scenario_path: str | None = Query(
+        default=None, max_length=500, description="Filter by scenario path (exact match)"
+    ),
+    hangup_reason: str | None = Query(
+        default=None, max_length=100, description="Filter by hang up reason (User/Robot)"
+    ),
+    tts_score: list[int] | None = Query(
+        default=None, description="Filter by TTS score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    asr_score: list[int] | None = Query(
+        default=None, description="Filter by ASR score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    script_score: list[int] | None = Query(
+        default=None, description="Filter by Script score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    ai_score: list[int] | None = Query(
+        default=None, description="Filter by AI score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    reviewer_id: UUID | None = Query(default=None, description="Filter by annotator/reviewer ID"),
 ) -> InteractionListResponse | Any:
     """Get paginated list of all interactions."""
     service = InteractionService(db)
@@ -71,9 +98,18 @@ async def list_interactions(
         is_autocensor=is_autocensor,
         language=language,
         dialog_length=dialog_length,
+        dialog_length_min=dialog_length_min,
+        dialog_length_max=dialog_length_max,
         is_rag=is_rag,
         is_transfered_to_operator=is_transfered_to_operator,
         message_content_search=message_content_search,
+        aiph_scenario_path=aiph_scenario_path,
+        hangup_reason=hangup_reason,
+        tts_score=tts_score,
+        asr_score=asr_score,
+        script_score=script_score,
+        ai_score=ai_score,
+        reviewer_id=reviewer_id,
     )
 
     if project_id is not None:
