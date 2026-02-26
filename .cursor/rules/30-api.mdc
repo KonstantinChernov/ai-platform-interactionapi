@@ -13,5 +13,7 @@ globs:
 - Treat OpenAPI as a contract: do not change response shapes casually.
 - Use consistent error schema (code/message/details). Reuse shared models.
 - For list endpoints: define pagination strategy and keep it consistent across endpoints.
+- Ensure there's no searching/filtering in JSONB fields
+- Ensure there's index for all the searchable fields or create alembic migration to add them
 - Document auth requirements and security schemes in OpenAPI.
 - Add examples for non-trivial request/response bodies.
