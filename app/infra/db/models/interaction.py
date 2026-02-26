@@ -123,7 +123,12 @@ class Interaction(Base):
         Index("ix_interaction_type", "type"),
         Index("ix_interaction_source", "source"),
         Index("ix_interaction_status", "status"),
-        Index("ix_interaction_aiph_call_id", "aiph_call_id"),
+        Index(
+            "ix_interaction_aiph_call_id_unique",
+            "aiph_call_id",
+            unique=True,
+            postgresql_where="aiph_call_id IS NOT NULL",
+        ),
         Index("ix_interaction_aiph_rps_id", "aiph_rps_id"),
         Index("ix_interaction_aiph_rasa_id", "aiph_rasa_id"),
         Index("ix_interaction_duration", "duration"),
