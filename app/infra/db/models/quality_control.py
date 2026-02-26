@@ -67,4 +67,8 @@ class InteractionQualityControl(Base):
     __table_args__ = (
         Index("ix_interaction_qc_interaction_id", "interaction_id"),
         Index("ix_interaction_qc_reviewer_id", "reviewer_id"),
+        Index("ix_interaction_qc_tts_score", "tts_score"),
+        Index("ix_interaction_qc_asr_score", "asr_score"),
+        Index("ix_interaction_qc_script_score", "script_score"),
+        Index("ix_interaction_qc_ai_score", "ai_score"),
     )
