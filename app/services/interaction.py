@@ -1,5 +1,6 @@
 """Interaction service layer for business logic."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -11,6 +12,7 @@ from app.infra.db.repositories.interaction import InteractionRepository
 from app.schemas.interaction import (
     ChannelShortResponse,
     DeltamMetaResponse,
+    DurationInfo,
     GenesysMetaResponse,
     InteractionDetailResponse,
     InteractionListResponse,
@@ -20,6 +22,7 @@ from app.schemas.interaction import (
     ProjectShortResponse,
     QualityControlResponse,
     RasaMetaResponse,
+    ScoreInfo,
 )
 
 
@@ -116,10 +119,67 @@ class InteractionService:
             message_content_search=message_content_search,
         )
         return InteractionListResponse(
-            items=[InteractionShortResponse.model_validate(i) for i in interactions],
+            items=[self._to_short_response(i) for i in interactions],
             total=total,
             offset=offset,
             limit=limit,
+        )
+
+    @staticmethod
+    def _extract_score_and_annotator(
+        quality_controls: "Sequence[Any]",
+    ) -> tuple[ScoreInfo | None, UUID | None]:
+        """Extract score and annotator_id from the first quality control record."""
+        if not quality_controls:
+            return None, None
+        qc = quality_controls[0]
+        score = ScoreInfo(
+            tts=float(qc.tts_score) if qc.tts_score is not None else None,
+            asr=float(qc.asr_score) if qc.asr_score is not None else None,
+            script=float(qc.script_score) if qc.script_score is not None else None,
+        )
+        return score, qc.reviewer_id
+
+    def _to_short_response(self, interaction: "object") -> InteractionShortResponse:
+        """Convert Interaction ORM model to InteractionShortResponse."""
+        from app.infra.db.models.interaction import Interaction
+
+        i = interaction
+        if not isinstance(i, Interaction):
+            raise TypeError("Expected Interaction model")
+
+        duration_info = DurationInfo(
+            phrase_count=i.dialog_length,
+            duration_seconds=i.duration,
+        )
+        score, annotator_id = self._extract_score_and_annotator(i.quality_controls)
+
+        return InteractionShortResponse(
+            id=i.id,
+            type=i.type,
+            source=i.source,
+            status=i.status,
+            start_time=i.start_time,
+            end_time=i.end_time,
+            duration=i.duration,
+            dialog_length=i.dialog_length,
+            phone_number=i.phone_number,
+            aiph_scenario_path=i.aiph_scenario_path,
+            hangup_reason=i.hangup_reason,
+            result_call=i.result_call,
+            rating=i.rating,
+            feedback=i.feedback,
+            is_empty=i.is_empty,
+            is_problem=i.is_problem,
+            is_error=i.is_error,
+            is_transfered_to_operator=i.is_transfered_to_operator,
+            language=i.language,
+            project_id=i.project_id,
+            channel_id=i.channel_id,
+            created_at=i.created_at,
+            duration_info=duration_info,
+            score=score,
+            annotator_id=annotator_id,
         )
 
     def _to_detail_response(self, interaction: "object") -> InteractionDetailResponse:
@@ -145,6 +205,12 @@ class InteractionService:
             rasa_meta = RasaMetaResponse.model_validate(i.rasa_meta)
         elif i.project.dialog_type == DialogType.LLM and i.llm_meta:
             llm_meta = LlmMetaResponse.model_validate(i.llm_meta)
+
+        duration_info = DurationInfo(
+            phrase_count=i.dialog_length,
+            duration_seconds=i.duration,
+        )
+        score, annotator_id = self._extract_score_and_annotator(i.quality_controls)
 
         return InteractionDetailResponse(
             id=i.id,
@@ -187,6 +253,9 @@ class InteractionService:
             feedback=i.feedback,
             feedback_created_at=i.feedback_created_at,
             feedback_updated_at=i.feedback_updated_at,
+            duration_info=duration_info,
+            score=score,
+            annotator_id=annotator_id,
             messages=[MessageResponse.model_validate(m) for m in i.messages],
             quality_controls=[QualityControlResponse.model_validate(qc) for qc in i.quality_controls],
             project=ProjectShortResponse.model_validate(i.project),

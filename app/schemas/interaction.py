@@ -43,6 +43,21 @@ class InteractionFilterParamsFull(InteractionFilterParams):
     )
 
 
+class DurationInfo(BaseModel):
+    """Combined duration information (phrase count + duration in seconds)."""
+
+    phrase_count: int = Field(..., description="Number of phrases/messages in the dialog")
+    duration_seconds: int | None = Field(default=None, description="Duration in seconds")
+
+
+class ScoreInfo(BaseModel):
+    """Quality control scores (TTS, ASR, Script)."""
+
+    tts: float | None = Field(default=None, description="TTS score")
+    asr: float | None = Field(default=None, description="ASR score")
+    script: float | None = Field(default=None, description="Script score")
+
+
 class InteractionShortResponse(BaseModel):
     """Short interaction response for list endpoints."""
 
@@ -55,6 +70,8 @@ class InteractionShortResponse(BaseModel):
     duration: int | None = Field(default=None, description="Duration in seconds")
     dialog_length: int = Field(default=0, description="Number of messages in the dialog")
     phone_number: str | None = Field(default=None, description="Phone number")
+    aiph_scenario_path: str | None = Field(default=None, description="Scenario name (AIPH scenario path)")
+    hangup_reason: str | None = Field(default=None, description="Hang up reason (User/Robot)")
     result_call: str | None = Field(default=None, description="Call result")
     rating: str | None = Field(default=None, description="Rating")
     feedback: str | None = Field(default=None, description="Feedback")
@@ -66,6 +83,9 @@ class InteractionShortResponse(BaseModel):
     project_id: UUID = Field(..., description="Project ID")
     channel_id: UUID | None = Field(default=None, description="Channel ID")
     created_at: datetime = Field(..., description="Creation timestamp")
+    duration_info: DurationInfo = Field(..., description="Combined duration (phrase count + seconds)")
+    score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
+    annotator_id: UUID | None = Field(default=None, description="Reviewer/annotator ID from quality control")
 
     model_config = {"from_attributes": True}
 
@@ -257,6 +277,10 @@ class InteractionBaseDetailResponse(BaseModel):
     feedback: str | None = Field(default=None, description="Feedback")
     feedback_created_at: datetime = Field(..., description="Feedback creation timestamp")
     feedback_updated_at: datetime = Field(..., description="Feedback update timestamp")
+
+    duration_info: DurationInfo = Field(..., description="Combined duration (phrase count + seconds)")
+    score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
+    annotator_id: UUID | None = Field(default=None, description="Reviewer/annotator ID from quality control")
 
     messages: list[MessageResponse] = Field(default_factory=list, description="Interaction messages")
     quality_controls: list[QualityControlResponse] = Field(default_factory=list, description="Quality control records")

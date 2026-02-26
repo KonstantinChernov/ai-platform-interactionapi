@@ -105,7 +105,10 @@ class InteractionRepository:
         model = self._get_model()
         project_model = self._get_project_model()
         query: Any = (
-            select(model).join(project_model, model.project_id == project_model.id).order_by(model.start_time.desc())
+            select(model)
+            .join(project_model, model.project_id == project_model.id)
+            .options(selectinload(model.quality_controls))
+            .order_by(model.start_time.desc())
         )
         if dialog_type is not None:
             query = query.where(project_model.dialog_type == dialog_type)

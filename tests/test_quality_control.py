@@ -503,6 +503,7 @@ async def test_get_interaction_response_contains_quality_controls_list(
     """Test that GET /interactions/{id} response contains quality_controls as a list."""
     from app.infra.db.models.enums import EntityType, SourceType
     from app.schemas.interaction import (
+        DurationInfo,
         InteractionDetailResponse,
         ProjectShortResponse,
     )
@@ -547,6 +548,9 @@ async def test_get_interaction_response_contains_quality_controls_list(
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test"),
@@ -579,6 +583,7 @@ async def test_get_interaction_response_quality_controls_with_records(
     """Test that GET /interactions/{id} response returns multiple quality control records."""
     from app.infra.db.models.enums import EntityType, SourceType
     from app.schemas.interaction import (
+        DurationInfo,
         InteractionDetailResponse,
         ProjectShortResponse,
     )
@@ -624,6 +629,9 @@ async def test_get_interaction_response_quality_controls_with_records(
         feedback=None,
         feedback_created_at=datetime(2024, 1, 1, 10, 0, 0),
         feedback_updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=300),
+        score=None,
+        annotator_id=None,
         messages=[],
         quality_controls=[sample_qc_response, qc2],
         project=ProjectShortResponse(id=project_id, name="Test"),
