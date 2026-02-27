@@ -1,6 +1,6 @@
 """Interaction repository for database operations."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
@@ -319,6 +319,96 @@ class InteractionRepository:
         )
         result: Any = await self._session.execute(query)
         return int(result.scalar_one())
+
+    def _resolve_source(self, source: str) -> tuple[type, Any] | None:
+        """Resolve a ``table.column`` source string to (model_class, column_attr).
+
+        Returns ``None`` when the source cannot be resolved.
+        """
+        if "." not in source:
+            return None
+        table_name, col_name = source.split(".", 1)
+        table_map: dict[str, type] = {
+            "interaction": self._get_model(),
+            "quality_control": self._get_quality_control_model(),
+        }
+        model = table_map.get(table_name)
+        if model is None:
+            return None
+        column = getattr(model, col_name, None)
+        if column is None:
+            return None
+        return model, column
+
+    async def get_filter_options(
+        self,
+        project_id: UUID,
+        filter_config: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Build filter-option values for each entry in *filter_config*.
+
+        The method is **generic**: it reads ``source`` (``table.column``) from
+        each config dict and queries distinct values or min/max ranges
+        accordingly.
+        """
+        interaction_model = self._get_model()
+        qc_model = self._get_quality_control_model()
+        result: dict[str, Any] = {}
+
+        for entry in filter_config:
+            field_name: str | None = entry.get("field")
+            filter_type: str | None = entry.get("type")
+            source: str | None = entry.get("source")
+            if not field_name or not filter_type or not source:
+                continue
+
+            resolved = self._resolve_source(source)
+            if resolved is None:
+                continue
+            source_model, column = resolved
+
+            is_qc = source_model is qc_model
+
+            if filter_type in ("date-range", "range"):
+                if is_qc:
+                    query: Any = (
+                        select(func.min(column), func.max(column))
+                        .select_from(qc_model)
+                        .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+                        .where(interaction_model.project_id == project_id)
+                    )
+                else:
+                    query = select(func.min(column), func.max(column)).where(interaction_model.project_id == project_id)
+                row = await self._session.execute(query)
+                min_val, max_val = row.one()
+                if filter_type == "date-range":
+                    result[field_name] = {
+                        "from": min_val.strftime("%Y-%m-%d") if isinstance(min_val, datetime | date) else min_val,
+                        "to": max_val.strftime("%Y-%m-%d") if isinstance(max_val, datetime | date) else max_val,
+                    }
+                else:
+                    result[field_name] = {"from": min_val, "to": max_val}
+
+            elif filter_type in ("multi-select", "single-select"):
+                if is_qc:
+                    query = (
+                        select(func.distinct(column))
+                        .select_from(qc_model)
+                        .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+                        .where(interaction_model.project_id == project_id)
+                        .where(column.isnot(None))
+                    )
+                else:
+                    query = (
+                        select(func.distinct(column))
+                        .where(interaction_model.project_id == project_id)
+                        .where(column.isnot(None))
+                    )
+                rows = await self._session.execute(query)
+                values = [v for (v,) in rows.all()]
+                result[field_name] = [str(v) if isinstance(v, UUID) else v for v in values]
+
+        return result
 
     async def get_for_export(
         self,

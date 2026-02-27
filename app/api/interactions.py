@@ -115,6 +115,12 @@ async def list_interactions(
     if project_id is not None:
         try:
             project = await ProjectService(db).get_project(project_id)
+            filter_options = None
+            if project.filters:
+                raw_filters = await ProjectService(db).get_raw_filters(project_id)
+                if raw_filters:
+                    filter_options = await service.get_filter_options(project_id, raw_filters)
+
             if project.response_columns:
                 trimmed_items = service.trim_items(result.items, project.response_columns)
                 return JSONResponse(
@@ -123,8 +129,11 @@ async def list_interactions(
                         "total": result.total,
                         "offset": result.offset,
                         "limit": result.limit,
+                        "filter": filter_options,
                     }
                 )
+            if filter_options is not None:
+                result.filter = filter_options
         except ProjectNotFoundError:
             pass
 

@@ -120,6 +120,10 @@ class InteractionListResponse(BaseModel):
     total: int = Field(..., description="Total number of interactions", ge=0)
     offset: int = Field(..., description="Current offset", ge=0)
     limit: int = Field(..., description="Current limit", ge=1)
+    filter: dict[str, Any] | None = Field(
+        default=None,
+        description="Available filter options for the project's configured filters",
+    )
 
 
 class MessageResponse(BaseModel):

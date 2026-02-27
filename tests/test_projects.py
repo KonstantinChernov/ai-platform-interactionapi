@@ -11,7 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
 from app.main import app
-from app.schemas.project import INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS, ProjectListResponse, ProjectResponse
+from app.schemas.project import (
+    INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS,
+    FilterType,
+    ProjectListResponse,
+    ProjectResponse,
+)
 
 
 @pytest.fixture
@@ -286,13 +291,15 @@ async def test_delete_project_not_found_returns_404(
 @pytest.fixture
 def mock_project_response_with_new_fields() -> ProjectResponse:
     """Create a mock project response with filters and response_columns."""
+    from app.schemas.project import FilterConfigItem
+
     return ProjectResponse(
         id=uuid4(),
         name="Project With Filters",
         description="A project with dynamic filters",
         archived=False,
         parent_id=None,
-        filters=[{"field": "status", "type": "select", "options": ["completed", "failed"]}],
+        filters=[FilterConfigItem(field="status", type=FilterType.SINGLE_SELECT)],
         response_columns=["id", "status", "phone_number", "start_time"],
         created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
         updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
@@ -318,7 +325,7 @@ async def test_get_project_response_includes_filters_and_response_columns(
         assert "filters" in data
         assert data["filters"] is not None
         assert len(data["filters"]) == 1
-        assert data["filters"][0]["field"] == "status"
+        assert data["filters"][0] == {"field": "status", "type": "single-select"}
         assert "response_columns" in data
         assert data["response_columns"] == ["id", "status", "phone_number", "start_time"]
 
@@ -361,7 +368,7 @@ async def test_create_project_with_filters_and_response_columns(
             "/projects/",
             json={
                 "name": "Project With Filters",
-                "filters": [{"field": "status", "type": "select", "options": ["completed", "failed"]}],
+                "filters": [{"field": "status", "type": "single-select"}],
                 "response_columns": ["id", "status", "phone_number", "start_time"],
             },
         )
@@ -387,7 +394,7 @@ async def test_update_project_with_filters_and_response_columns(
         response = await test_client.put(
             f"/projects/{mock_project_response_with_new_fields.id}",
             json={
-                "filters": [{"field": "language", "type": "select", "options": ["RU", "UZ"]}],
+                "filters": [{"field": "language", "type": "single-select"}],
                 "response_columns": ["id", "status"],
             },
         )
@@ -582,3 +589,148 @@ class TestProjectUpdateNewFields:
         dump = data.model_dump(exclude_unset=True)
         assert "filters" in dump
         assert "response_columns" in dump
+
+
+# ==================== FilterConfigItem & ProjectResponse.filters Tests (Task 030) ====================
+
+
+class TestFilterConfigItemSchema:
+    """Tests for FilterConfigItem schema validation."""
+
+    def test_valid_filter_config_item(self) -> None:
+        from app.schemas.project import FilterConfigItem
+
+        item = FilterConfigItem(field="Date", type=FilterType.DATE_RANGE)
+        assert item.field == "Date"
+        assert item.type == FilterType.DATE_RANGE
+
+    def test_all_valid_types(self) -> None:
+        from app.schemas.project import FilterConfigItem
+
+        for t in FilterType:
+            item = FilterConfigItem(field="x", type=t)
+            assert item.type == t
+
+    def test_invalid_type_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.project import FilterConfigItem
+
+        with pytest.raises(ValidationError):
+            FilterConfigItem(field="x", type="bad-type")  # type: ignore[arg-type]
+
+    def test_missing_field_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.project import FilterConfigItem
+
+        with pytest.raises(ValidationError):
+            FilterConfigItem(type=FilterType.DATE)  # type: ignore[call-arg]
+
+    def test_missing_type_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.project import FilterConfigItem
+
+        with pytest.raises(ValidationError):
+            FilterConfigItem(field="x")  # type: ignore[call-arg]
+
+
+class TestProjectResponseFiltersTyped:
+    """Tests for ProjectResponse.filters being typed as list[FilterConfigItem]."""
+
+    def test_filters_extracts_field_and_type_only(self) -> None:
+        """ProjectResponse.filters strips extra keys like 'source' from JSONB dicts."""
+        resp = ProjectResponse.model_validate(
+            {
+                "id": uuid4(),
+                "name": "Test",
+                "archived": False,
+                "filters": [
+                    {"field": "Date", "type": "date-range", "source": "interaction.start_time"},
+                    {"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"},
+                ],
+                "created_at": "2024-01-01T00:00:00Z",
+                "updated_at": "2024-01-01T00:00:00Z",
+            }
+        )
+        assert resp.filters is not None
+        assert len(resp.filters) == 2
+        dumped = [f.model_dump() for f in resp.filters]
+        assert dumped[0] == {"field": "Date", "type": "date-range"}
+        assert dumped[1] == {"field": "Phone", "type": "multi-select"}
+
+    def test_filters_none_stays_none(self) -> None:
+        from app.schemas.project import ProjectResponse
+
+        resp = ProjectResponse(
+            id=uuid4(),
+            name="Test",
+            archived=False,
+            created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+            updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        )
+        assert resp.filters is None
+
+    def test_filters_invalid_type_in_list_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            ProjectResponse.model_validate(
+                {
+                    "id": uuid4(),
+                    "name": "Test",
+                    "archived": False,
+                    "filters": [{"field": "x", "type": "invalid-type"}],
+                    "created_at": "2024-01-01T00:00:00Z",
+                    "updated_at": "2024-01-01T00:00:00Z",
+                }
+            )
+
+    def test_filters_empty_list_accepted(self) -> None:
+        from app.schemas.project import ProjectResponse
+
+        resp = ProjectResponse(
+            id=uuid4(),
+            name="Test",
+            archived=False,
+            filters=[],
+            created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+            updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        )
+        assert resp.filters == []
+
+
+@pytest.mark.asyncio
+async def test_get_project_response_filters_typed(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that GET /projects/{id} returns typed filters (field + type only)."""
+    from app.schemas.project import FilterConfigItem
+
+    pid = uuid4()
+    project_resp = ProjectResponse(
+        id=pid,
+        name="Typed Filters",
+        archived=False,
+        filters=[
+            FilterConfigItem(field="Date", type=FilterType.DATE_RANGE),
+            FilterConfigItem(field="Phone", type=FilterType.MULTI_SELECT),
+        ],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_project.return_value = project_resp
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get(f"/projects/{pid}")
+        data = response.json()
+
+    assert response.status_code == 200
+    assert data["filters"] is not None
+    assert len(data["filters"]) == 2
+    assert data["filters"][0] == {"field": "Date", "type": "date-range"}
+    assert data["filters"][1] == {"field": "Phone", "type": "multi-select"}
