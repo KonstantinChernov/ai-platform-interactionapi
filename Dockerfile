@@ -22,7 +22,7 @@ COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Database connection
-ENV DATABASE_URL=postgresql+asyncpg://ai_interactions:xrsaFRJgAfyh5uSLF9NYoNR6z2zttJVYk4p@pgaifarm.tbcuz.loc:5432/ai_interactions
+ENV DATABASE_URL=postgresql+asyncpg://ai_interactions:xrsaFRJgAfyh5uSLF9NYoNR6z2zttJVYk4p@10.100.81.41:5432/ai_interactions
 
 # Copy application code
 COPY app ./app
