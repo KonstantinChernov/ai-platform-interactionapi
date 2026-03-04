@@ -1,12 +1,31 @@
 """Project schemas for API request/response."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.infra.db.models.enums import CrmType, DialogType
+
+
+class FilterType(StrEnum):
+    """Allowed filter types for dynamic filter configuration."""
+
+    SINGLE_SELECT = "single-select"
+    MULTI_SELECT = "multi-select"
+    DATE = "date"
+    RANGE = "range"
+    DATE_RANGE = "date-range"
+
+
+class FilterConfigItem(BaseModel):
+    """Typed filter configuration item exposed in project responses."""
+
+    field: str = Field(..., description="Filter field display name")
+    type: FilterType = Field(..., description="Filter UI type")
+
 
 INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS: list[str] = [
     "id",
@@ -80,9 +99,17 @@ class ProjectUpdate(BaseModel):
 
 
 class ProjectResponse(ProjectBase):
-    """Schema for project response."""
+    """Schema for project response.
+
+    Overrides ``filters`` to expose only ``field`` + ``type`` via FilterConfigItem,
+    stripping internal keys (e.g. ``source``) that the frontend does not need.
+    """
 
     id: UUID = Field(..., description="Project unique identifier")
+    filters: list[FilterConfigItem] | None = Field(  # type: ignore[assignment]
+        default=None,
+        description="Typed filter configuration (field + type only)",
+    )
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 
