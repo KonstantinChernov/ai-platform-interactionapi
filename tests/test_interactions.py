@@ -3960,3 +3960,256 @@ class TestRasaFilterSchemaValidation:
         assert params.script_score is None
         assert params.ai_score is None
         assert params.reviewer_id is None
+
+
+# ==================== InteractionListResponse filter field Tests (Task 030) ====================
+
+
+class TestInteractionListResponseFilterField:
+    """Tests for the filter field in InteractionListResponse."""
+
+    def test_filter_field_defaults_to_none(self) -> None:
+        resp = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        assert resp.filter is None
+
+    def test_filter_field_accepts_dict(self) -> None:
+        opts = {"Date": {"from": "2024-01-01", "to": "2024-12-31"}, "Phone": ["+123"]}
+        resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=opts)
+        assert resp.filter == opts
+
+    def test_filter_field_serialized_in_json(self) -> None:
+        opts = {"Phone": ["+1", "+2"]}
+        resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=opts)
+        dumped = resp.model_dump(mode="json")
+        assert dumped["filter"] == opts
+
+
+# ==================== Filter options in list interactions API (Task 030) ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_returns_filter_options_when_project_has_filters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that GET /interactions returns filter options when project has filters configured."""
+    from app.schemas.project import FilterConfigItem, FilterType, ProjectResponse
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Filtered Project",
+        archived=False,
+        filters=[
+            FilterConfigItem(field="Phone", type=FilterType.MULTI_SELECT),
+        ],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    raw_filters = [{"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"}]
+    filter_opts = {"Phone": ["+123", "+456"]}
+
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mock_interaction_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mock_project_service.get_raw_filters.return_value = raw_filters
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "filter" in data
+    assert data["filter"] == filter_opts
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_no_filter_when_project_has_no_filters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that GET /interactions returns filter=null when project has no filters configured."""
+    from app.schemas.project import ProjectResponse
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="No-Filter Project",
+        archived=False,
+        filters=None,
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["filter"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_no_filter_when_no_project_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that GET /interactions returns filter=null when no project_id provided."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["filter"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_included_in_trimmed_response(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that filter options are included even when response is trimmed by response_columns."""
+    from app.schemas.project import FilterConfigItem, FilterType, ProjectResponse
+    from app.services.interaction import InteractionService as RealInteractionService
+
+    project_id = mock_interaction_list_response.items[0].project_id
+    project_resp = ProjectResponse(
+        id=project_id,
+        name="Trimmed + Filtered",
+        archived=False,
+        filters=[FilterConfigItem(field="Phone", type=FilterType.MULTI_SELECT)],
+        response_columns=["id", "status"],
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    raw_filters = [{"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"}]
+    filter_opts = {"Phone": ["+999"]}
+
+    with pytest.MonkeyPatch.context() as mp:
+        mock_interaction_service = AsyncMock()
+        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
+        mock_interaction_service.trim_items = RealInteractionService.trim_items
+        mock_interaction_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.return_value = project_resp
+        mock_project_service.get_raw_filters.return_value = raw_filters
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(f"/interactions?project_id={project_id}")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "filter" in data
+    assert data["filter"] == filter_opts
+    assert set(data["items"][0].keys()) == {"id", "status"}
+
+
+# ==================== Repository get_filter_options Tests (Task 030) ====================
+
+
+class TestInteractionRepositoryGetFilterOptions:
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> "Any":
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session_for_distinct(values: list[tuple["Any", ...]]) -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.all.return_value = values
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _setup_mock_session_for_range(min_val: "Any", max_val: "Any") -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.one.return_value = (min_val, max_val)
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_multi_select(self) -> None:
+        """Multi-select filters return distinct values."""
+        values = [("+123",), ("+456",)]
+        mock_session = self._setup_mock_session_for_distinct(values)
+        repo = self._make_repo(mock_session)
+        config = [{"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"}]
+        result = await repo.get_filter_options(uuid4(), config)
+        assert result == {"Phone": ["+123", "+456"]}
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_date_range(self) -> None:
+        """Date-range filters return min/max formatted as YYYY-MM-DD."""
+        from datetime import datetime as dt
+
+        min_dt = dt(2024, 1, 1, 0, 0, 0)
+        max_dt = dt(2024, 12, 31, 23, 59, 59)
+        mock_session = self._setup_mock_session_for_range(min_dt, max_dt)
+        repo = self._make_repo(mock_session)
+        config = [{"field": "Date", "type": "date-range", "source": "interaction.start_time"}]
+        result = await repo.get_filter_options(uuid4(), config)
+        assert result == {"Date": {"from": "2024-01-01", "to": "2024-12-31"}}
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_skips_invalid_source(self) -> None:
+        """Entries with unknown source are silently skipped."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        repo = self._make_repo(mock_session)
+        config = [{"field": "X", "type": "multi-select", "source": "unknown_table.col"}]
+        result = await repo.get_filter_options(uuid4(), config)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_skips_missing_keys(self) -> None:
+        """Entries missing field/type/source keys are skipped."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        repo = self._make_repo(mock_session)
+        config = [{"field": "X"}, {"type": "multi-select"}, {}]
+        result = await repo.get_filter_options(uuid4(), config)
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_quality_control_source(self) -> None:
+        """Filter with quality_control source builds a join query."""
+        values = [(1,), (2,), (3,)]
+        mock_session = self._setup_mock_session_for_distinct(values)
+        repo = self._make_repo(mock_session)
+        config = [{"field": "Score", "type": "multi-select", "source": "quality_control.tts_score"}]
+        result = await repo.get_filter_options(uuid4(), config)
+        assert result == {"Score": [1, 2, 3]}
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_uuid_values_stringified(self) -> None:
+        """UUID values are converted to strings."""
+        uid = uuid4()
+        values = [(uid,)]
+        mock_session = self._setup_mock_session_for_distinct(values)
+        repo = self._make_repo(mock_session)
+        config = [{"field": "Annotators", "type": "multi-select", "source": "quality_control.reviewer_id"}]
+        result = await repo.get_filter_options(uuid4(), config)
+        assert result == {"Annotators": [str(uid)]}

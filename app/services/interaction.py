@@ -58,6 +58,14 @@ class InteractionService:
             raise InteractionNotFoundError(interaction_id)
         return self._to_detail_response(interaction)
 
+    async def get_filter_options(
+        self,
+        project_id: UUID,
+        filter_config: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        """Fetch available filter option values for the given project."""
+        return await self._repo.get_filter_options(project_id, filter_config)
+
     async def list_interactions(
         self,
         offset: int = 0,

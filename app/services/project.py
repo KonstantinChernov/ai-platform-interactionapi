@@ -1,5 +1,6 @@
 """Project service layer for business logic."""
 
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,13 @@ class ProjectService:
             offset=offset,
             limit=limit,
         )
+
+    async def get_raw_filters(self, project_id: UUID) -> list[dict[str, Any]] | None:
+        """Return the raw JSONB filters for a project (including internal keys like ``source``)."""
+        project = await self._repo.get_by_id(project_id)
+        if project is None:
+            raise ProjectNotFoundError(project_id)
+        return project.filters
 
     async def create_project(self, data: ProjectCreate) -> ProjectResponse:
         """Create a new project."""
