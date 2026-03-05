@@ -15,6 +15,7 @@ stages:
   - lint
   - test
   - build
+  - migrate
   - deploy
   # - tag
 
@@ -110,6 +111,20 @@ Build:
     - main
 
 # ------------------------------------------------------------------------------
+# Migrate Stage
+# ------------------------------------------------------------------------------
+Migrate:
+  extends: .python-base
+  stage: migrate
+  resource_group: db-migrations
+  script:
+    - poetry run alembic upgrade head
+  needs:
+    - Build
+  only:
+    - main
+
+# ------------------------------------------------------------------------------
 # Deploy Stage
 # ------------------------------------------------------------------------------
 Deploy:
@@ -117,6 +132,7 @@ Deploy:
   stage: deploy
   needs:
     - Build
+    - Migrate
   script:
     - |
       helm template interactionapi .deploy/interactionapi --values .deploy/interactionapi/values.yaml
