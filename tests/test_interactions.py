@@ -2087,7 +2087,7 @@ class TestInteractionServiceTrimItems:
         item = self._build_short()
         result = InteractionService.trim_items([item], ["id", "status", "phone_number"])
         assert len(result) == 1
-        assert set(result[0].keys()) == {"id", "status", "phone_number"}
+        assert set(result[0].keys()) == {"id", "status", "phone_number", "duration_info", "score", "annotator_id"}
 
     def test_trim_items_always_includes_id(self) -> None:
         """trim_items always includes 'id' even if not in response_columns."""
@@ -2103,7 +2103,7 @@ class TestInteractionServiceTrimItems:
 
         item = self._build_short()
         result = InteractionService.trim_items([item], ["id", "status", "nonexistent_field", "bogus"])
-        assert set(result[0].keys()) == {"id", "status"}
+        assert set(result[0].keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
 
     def test_trim_items_empty_columns_returns_only_id(self) -> None:
         """trim_items with empty list returns only 'id'."""
@@ -2111,7 +2111,7 @@ class TestInteractionServiceTrimItems:
 
         item = self._build_short()
         result = InteractionService.trim_items([item], [])
-        assert set(result[0].keys()) == {"id"}
+        assert set(result[0].keys()) == {"id", "duration_info", "score", "annotator_id"}
 
     def test_trim_items_all_columns_returns_full_response(self) -> None:
         """trim_items with all valid columns returns all fields."""
@@ -2130,7 +2130,7 @@ class TestInteractionServiceTrimItems:
         result = InteractionService.trim_items(items, ["id", "status"])
         assert len(result) == 2
         for r in result:
-            assert set(r.keys()) == {"id", "status"}
+            assert set(r.keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
 
     def test_trim_items_serializes_uuid_as_string(self) -> None:
         """trim_items serializes UUIDs as strings (mode='json')."""
@@ -2185,7 +2185,14 @@ async def test_list_interactions_trimmed_response_when_project_has_response_colu
         assert response.status_code == 200
         data = response.json()
         assert len(data["items"]) == 1
-        assert set(data["items"][0].keys()) == {"id", "status", "phone_number"}
+        assert set(data["items"][0].keys()) == {
+            "id",
+            "status",
+            "phone_number",
+            "duration_info",
+            "score",
+            "annotator_id",
+        }
 
 
 @pytest.mark.asyncio
@@ -2313,7 +2320,7 @@ async def test_list_interactions_trimmed_response_invalid_columns_ignored(
 
         assert response.status_code == 200
         data = response.json()
-        assert set(data["items"][0].keys()) == {"id", "status"}
+        assert set(data["items"][0].keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
 
 
 @pytest.mark.asyncio
@@ -2350,7 +2357,14 @@ async def test_list_interactions_trimmed_response_id_always_present(
         assert response.status_code == 200
         data = response.json()
         assert "id" in data["items"][0]
-        assert set(data["items"][0].keys()) == {"id", "status", "phone_number"}
+        assert set(data["items"][0].keys()) == {
+            "id",
+            "status",
+            "phone_number",
+            "duration_info",
+            "score",
+            "annotator_id",
+        }
 
 
 @pytest.mark.asyncio
@@ -4123,7 +4137,7 @@ async def test_list_interactions_filter_included_in_trimmed_response(
     data = response.json()
     assert "filter" in data
     assert data["filter"] == filter_opts
-    assert set(data["items"][0].keys()) == {"id", "status"}
+    assert set(data["items"][0].keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
 
 
 # ==================== Repository get_filter_options Tests (Task 030) ====================

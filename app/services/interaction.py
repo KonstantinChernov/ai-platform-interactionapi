@@ -41,14 +41,17 @@ class InteractionService:
         self._session = session
         self._repo = InteractionRepository(session)
 
+    _ALWAYS_INCLUDED_COLUMNS = {"id", "duration_info", "score", "annotator_id"}
+
     @staticmethod
     def trim_items(items: list[InteractionShortResponse], response_columns: list[str]) -> list[dict[str, Any]]:
         """Trim InteractionShortResponse items to only include specified columns.
 
-        Always includes 'id'. Invalid column names are silently ignored.
+        Always includes 'id', 'duration_info', 'score', and 'annotator_id'.
+        Invalid column names are silently ignored.
         """
         valid_fields = set(InteractionShortResponse.model_fields.keys())
-        include = {"id"} | {c for c in response_columns if c in valid_fields}
+        include = InteractionService._ALWAYS_INCLUDED_COLUMNS | {c for c in response_columns if c in valid_fields}
         return [item.model_dump(mode="json", include=include) for item in items]
 
     async def get_interaction(self, interaction_id: UUID) -> InteractionDetailResponse:
