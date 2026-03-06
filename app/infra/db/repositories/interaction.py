@@ -1,6 +1,7 @@
 """Interaction repository for database operations."""
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
@@ -387,7 +388,10 @@ class InteractionRepository:
                         "to": max_val.strftime("%Y-%m-%d") if isinstance(max_val, datetime | date) else max_val,
                     }
                 else:
-                    result[field_name] = {"from": min_val, "to": max_val}
+                    result[field_name] = {
+                        "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
+                        "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
+                    }
 
             elif filter_type in ("multi-select", "single-select"):
                 if is_qc:
@@ -406,7 +410,9 @@ class InteractionRepository:
                     )
                 rows = await self._session.execute(query)
                 values = [v for (v,) in rows.all()]
-                result[field_name] = [str(v) if isinstance(v, UUID) else v for v in values]
+                result[field_name] = [
+                    str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values
+                ]
 
         return result
 
