@@ -2185,7 +2185,14 @@ async def test_list_interactions_trimmed_response_when_project_has_response_colu
         assert response.status_code == 200
         data = response.json()
         assert len(data["items"]) == 1
-        assert set(data["items"][0].keys()) == {"id", "status", "phone_number", "duration_info", "score", "annotator_id"}
+        assert set(data["items"][0].keys()) == {
+            "id",
+            "status",
+            "phone_number",
+            "duration_info",
+            "score",
+            "annotator_id",
+        }
 
 
 @pytest.mark.asyncio
@@ -2350,7 +2357,14 @@ async def test_list_interactions_trimmed_response_id_always_present(
         assert response.status_code == 200
         data = response.json()
         assert "id" in data["items"][0]
-        assert set(data["items"][0].keys()) == {"id", "status", "phone_number", "duration_info", "score", "annotator_id"}
+        assert set(data["items"][0].keys()) == {
+            "id",
+            "status",
+            "phone_number",
+            "duration_info",
+            "score",
+            "annotator_id",
+        }
 
 
 @pytest.mark.asyncio
