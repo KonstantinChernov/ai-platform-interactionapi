@@ -734,3 +734,231 @@ async def test_get_project_response_filters_typed(
     assert len(data["filters"]) == 2
     assert data["filters"][0] == {"field": "Date", "type": "date-range"}
     assert data["filters"][1] == {"field": "Phone", "type": "multi-select"}
+
+
+# ==================== Project Feature Flags Tests (Task 033 / AIPL-310) ====================
+
+
+class TestIsCollectionProject:
+    """Tests for ProjectService._is_collection_project static method."""
+
+    def _make_channel(self, name: str) -> MagicMock:
+        ch = MagicMock()
+        ch.name = name
+        return ch
+
+    def test_no_channels_returns_false(self) -> None:
+        from app.services.project import ProjectService
+
+        assert ProjectService._is_collection_project([]) is False
+
+    def test_none_channels_returns_false(self) -> None:
+        from app.services.project import ProjectService
+
+        assert ProjectService._is_collection_project(None) is False
+
+    def test_channel_with_collection_returns_true(self) -> None:
+        from app.services.project import ProjectService
+
+        channels = [self._make_channel("my-collection-bot")]
+        assert ProjectService._is_collection_project(channels) is True
+
+    def test_channel_with_collection_uppercase_returns_true(self) -> None:
+        from app.services.project import ProjectService
+
+        channels = [self._make_channel("COLLECTION")]
+        assert ProjectService._is_collection_project(channels) is True
+
+    def test_channel_with_collection_mixed_case_returns_true(self) -> None:
+        from app.services.project import ProjectService
+
+        channels = [self._make_channel("Collection")]
+        assert ProjectService._is_collection_project(channels) is True
+
+    def test_channel_without_collection_returns_false(self) -> None:
+        from app.services.project import ProjectService
+
+        channels = [self._make_channel("main-bot"), self._make_channel("test-channel")]
+        assert ProjectService._is_collection_project(channels) is False
+
+    def test_mixed_channels_one_has_collection_returns_true(self) -> None:
+        from app.services.project import ProjectService
+
+        channels = [
+            self._make_channel("main-bot"),
+            self._make_channel("my-collection-channel"),
+            self._make_channel("another-bot"),
+        ]
+        assert ProjectService._is_collection_project(channels) is True
+
+    def test_collection_as_substring_returns_true(self) -> None:
+        from app.services.project import ProjectService
+
+        channels = [self._make_channel("precollection-data")]
+        assert ProjectService._is_collection_project(channels) is True
+
+
+class TestProjectResponseFeatureFlags:
+    """Tests for has_quality_control and has_annotations in ProjectResponse."""
+
+    def test_defaults_to_false(self) -> None:
+        resp = ProjectResponse(
+            id=uuid4(),
+            name="Test",
+            archived=False,
+            created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+            updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        )
+        assert resp.has_quality_control is False
+        assert resp.has_annotations is False
+
+    def test_can_set_to_true(self) -> None:
+        resp = ProjectResponse(
+            id=uuid4(),
+            name="Test",
+            archived=False,
+            has_quality_control=True,
+            has_annotations=True,
+            created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+            updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        )
+        assert resp.has_quality_control is True
+        assert resp.has_annotations is True
+
+    def test_flags_in_json_output(self) -> None:
+        resp = ProjectResponse(
+            id=uuid4(),
+            name="Test",
+            archived=False,
+            has_quality_control=True,
+            has_annotations=False,
+            created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+            updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        )
+        data = resp.model_dump()
+        assert data["has_quality_control"] is True
+        assert data["has_annotations"] is False
+
+
+class TestProjectShortResponseFeatureFlags:
+    """Tests for has_quality_control and has_annotations in ProjectShortResponse."""
+
+    def test_defaults_to_false(self) -> None:
+        from app.schemas.interaction import ProjectShortResponse
+
+        resp = ProjectShortResponse(id=uuid4(), name="Test")
+        assert resp.has_quality_control is False
+        assert resp.has_annotations is False
+
+    def test_can_set_to_true(self) -> None:
+        from app.schemas.interaction import ProjectShortResponse
+
+        resp = ProjectShortResponse(
+            id=uuid4(),
+            name="Test",
+            has_quality_control=True,
+            has_annotations=True,
+        )
+        assert resp.has_quality_control is True
+        assert resp.has_annotations is True
+
+
+@pytest.mark.asyncio
+async def test_get_project_response_includes_feature_flags_false(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that project response includes has_quality_control and has_annotations as false."""
+    resp = ProjectResponse(
+        id=uuid4(),
+        name="Non-Collection Project",
+        archived=False,
+        has_quality_control=False,
+        has_annotations=False,
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_project.return_value = resp
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get(f"/projects/{resp.id}")
+        data = response.json()
+
+    assert response.status_code == 200
+    assert data["has_quality_control"] is False
+    assert data["has_annotations"] is False
+
+
+@pytest.mark.asyncio
+async def test_get_project_response_includes_feature_flags_true(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that project response includes has_quality_control and has_annotations as true."""
+    resp = ProjectResponse(
+        id=uuid4(),
+        name="Collection Project",
+        archived=False,
+        has_quality_control=True,
+        has_annotations=True,
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_project.return_value = resp
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get(f"/projects/{resp.id}")
+        data = response.json()
+
+    assert response.status_code == 200
+    assert data["has_quality_control"] is True
+    assert data["has_annotations"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_projects_response_includes_feature_flags(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list projects response items include feature flags."""
+    collection_resp = ProjectResponse(
+        id=uuid4(),
+        name="Collection Project",
+        archived=False,
+        has_quality_control=True,
+        has_annotations=True,
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    non_collection_resp = ProjectResponse(
+        id=uuid4(),
+        name="Regular Project",
+        archived=False,
+        has_quality_control=False,
+        has_annotations=False,
+        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_projects.return_value = ProjectListResponse(
+            items=[collection_resp, non_collection_resp],
+            total=2,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.projects.ProjectService", lambda db: mock_service)
+
+        response = await test_client.get("/projects/")
+        data = response.json()
+
+    assert response.status_code == 200
+    assert len(data["items"]) == 2
+    assert data["items"][0]["has_quality_control"] is True
+    assert data["items"][0]["has_annotations"] is True
+    assert data["items"][1]["has_quality_control"] is False
+    assert data["items"][1]["has_annotations"] is False

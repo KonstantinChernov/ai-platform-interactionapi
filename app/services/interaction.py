@@ -137,6 +137,23 @@ class InteractionService:
         )
 
     @staticmethod
+    def _is_collection_project(channels: "Any") -> bool:
+        """Check if any channel name contains 'collection' (case-insensitive)."""
+        if not channels:
+            return False
+        return any("collection" in getattr(ch, "name", "").lower() for ch in channels)
+
+    def _to_project_short_response(self, project: "Any") -> ProjectShortResponse:
+        """Convert ORM project to ProjectShortResponse with computed feature flags."""
+        is_collection = self._is_collection_project(project.channels)
+        return ProjectShortResponse(
+            id=project.id,
+            name=project.name,
+            has_quality_control=is_collection,
+            has_annotations=is_collection,
+        )
+
+    @staticmethod
     def _extract_score_and_annotator(
         quality_controls: "Sequence[Any]",
     ) -> tuple[ScoreInfo | None, UUID | None]:
@@ -269,7 +286,7 @@ class InteractionService:
             annotator_id=annotator_id,
             messages=[MessageResponse.model_validate(m) for m in i.messages],
             quality_controls=[QualityControlResponse.model_validate(qc) for qc in i.quality_controls],
-            project=ProjectShortResponse.model_validate(i.project),
+            project=self._to_project_short_response(i.project),
             channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
             deltam_meta=deltam_meta,
             genesys_meta=genesys_meta,

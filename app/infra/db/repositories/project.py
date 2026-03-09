@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 if TYPE_CHECKING:
     from app.infra.db.models.project import Project
@@ -25,7 +26,9 @@ class ProjectRepository:
     async def get_by_id(self, project_id: UUID) -> "Project | None":
         """Get project by ID."""
         model = self._get_model()
-        result: Any = await self._session.execute(select(model).where(model.id == project_id))
+        result: Any = await self._session.execute(
+            select(model).options(selectinload(model.channels)).where(model.id == project_id)
+        )
         row: Project | None = result.scalar_one_or_none()
         return row
 
@@ -33,7 +36,11 @@ class ProjectRepository:
         """Get paginated list of projects."""
         model = self._get_model()
         result: Any = await self._session.execute(
-            select(model).order_by(model.created_at.desc()).offset(offset).limit(limit)
+            select(model)
+            .options(selectinload(model.channels))
+            .order_by(model.created_at.desc())
+            .offset(offset)
+            .limit(limit)
         )
         return list(result.scalars().all())
 
