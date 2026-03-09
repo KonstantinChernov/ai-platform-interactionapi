@@ -204,6 +204,7 @@ class InteractionService:
             language=i.language,
             project_id=i.project_id,
             channel_id=i.channel_id,
+            channel_name=i.channel.name if i.channel else None,
             created_at=i.created_at,
             duration_info=duration_info,
             score=score,

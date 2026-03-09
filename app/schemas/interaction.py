@@ -106,6 +106,7 @@ class InteractionShortResponse(BaseModel):
     language: LanguageType | None = Field(default=None, description="Interaction language (RU/UZ)")
     project_id: UUID = Field(..., description="Project ID")
     channel_id: UUID | None = Field(default=None, description="Channel ID")
+    channel_name: str | None = Field(default=None, description="Channel name (from related channel record)")
     created_at: datetime = Field(..., description="Creation timestamp")
     duration_info: DurationInfo = Field(..., description="Combined duration (phrase count + seconds)")
     score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
