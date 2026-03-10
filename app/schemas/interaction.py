@@ -4,9 +4,10 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.infra.db.models.enums import EntityType, LanguageType, SourceType, SpeakerRole
+from app.utils.case_convert import convert_keys_to_snake_case
 
 
 class InteractionFilterParams(BaseModel):
@@ -138,6 +139,11 @@ class MessageResponse(BaseModel):
     feedback: str | None = Field(default=None, description="Message feedback")
     rating: str | None = Field(default=None, description="Message rating")
 
+    @field_validator("meta_data", mode="before")
+    @classmethod
+    def _snake_case_meta_data(cls, v: Any) -> Any:
+        return convert_keys_to_snake_case(v)
+
     model_config = {"from_attributes": True}
 
 
@@ -158,6 +164,11 @@ class QualityControlResponse(BaseModel):
     tts_error_comment: str | None = Field(default=None, description="TTS error comment")
     tts_variable_handling: bool = Field(..., description="TTS variable handling flag")
     missing_tts_variables: dict[str, Any] | None = Field(default=None, description="Missing TTS variables")
+
+    @field_validator("missing_tts_variables", mode="before")
+    @classmethod
+    def _snake_case_missing_tts_variables(cls, v: Any) -> Any:
+        return convert_keys_to_snake_case(v)
 
     script_score: float | None = Field(default=None, description="Script score")
     script_comment: str | None = Field(default=None, description="Script comment")
@@ -188,6 +199,11 @@ class RasaMetaResponse(BaseModel):
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 
+    @field_validator("rasa_steps", mode="before")
+    @classmethod
+    def _snake_case_rasa_steps(cls, v: Any) -> Any:
+        return convert_keys_to_snake_case(v)
+
     model_config = {"from_attributes": True}
 
 
@@ -214,6 +230,11 @@ class DeltamMetaResponse(BaseModel):
     meta_data: dict[str, Any] | None = Field(default=None, description="Additional metadata (JSONB)")
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
+
+    @field_validator("meta_data", mode="before")
+    @classmethod
+    def _snake_case_meta_data(cls, v: Any) -> Any:
+        return convert_keys_to_snake_case(v)
 
     model_config = {"from_attributes": True}
 
@@ -280,6 +301,11 @@ class InteractionBaseDetailResponse(BaseModel):
     meta_data: Any = Field(default=None, description="Metadata (JSONB)")
     metric_steps: Any = Field(default=None, description="Metric steps (JSONB)")
     events: Any = Field(default=None, description="Events (JSONB)")
+
+    @field_validator("meta_data", "metric_steps", "events", mode="before")
+    @classmethod
+    def _snake_case_jsonb_fields(cls, v: Any) -> Any:
+        return convert_keys_to_snake_case(v)
 
     start_time: datetime | None = Field(default=None, description="Start time")
     end_time: datetime | None = Field(default=None, description="End time")
