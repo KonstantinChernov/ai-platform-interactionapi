@@ -212,6 +212,7 @@ class ExportService:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        is_empty: bool = False,
     ) -> bytes:
         """Fetch interactions with messages/QC and generate XLSX bytes."""
         interactions = await self._repo.get_for_export(
@@ -240,6 +241,7 @@ class ExportService:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            is_empty=is_empty,
         )
 
         wb = Workbook()

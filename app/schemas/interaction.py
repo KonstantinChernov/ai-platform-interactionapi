@@ -61,6 +61,10 @@ class InteractionFilterParamsFull(InteractionFilterParams):
     dialog_length: int | None = Field(default=None, ge=0, description="Filter by exact dialog_length value")
     is_rag: bool | None = Field(default=None, description="Filter by RAG flag (LLM only)")
     is_transfered_to_operator: bool | None = Field(default=None, description="Filter by transferred to operator flag")
+    is_empty: bool = Field(
+        default=False,
+        description="When false (default), exclude empty dialogs. When true, return all including empty ones.",
+    )
     message_content_search: str | None = Field(
         default=None,
         description="Search interactions by message content (case-insensitive partial match)",
