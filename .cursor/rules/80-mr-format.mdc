@@ -1,0 +1,80 @@
+---
+description: "Merge Request formatting: title and description templates (use only for MR/PR creation tasks)."
+alwaysApply: false
+---
+
+# MR Formatting Rule
+
+Use this rule only when the task explicitly requires creating a Merge Request (GitLab) or Pull Request (GitHub).
+
+## MR Title Format
+
+Template:
+
+`<type>: <imperative short change description>`
+
+Where:
+- `<type>` is one of: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`.
+- Description is concise, action-oriented, and specific to the business/technical intent.
+- Default title must NOT include a Jira suffix.
+- Append `(<JIRA-KEY>)` only when a Jira key is explicitly provided in task documentation.
+- `<JIRA-KEY>` uses the project ticket format, for example `AIPL-251`.
+
+Examples:
+
+`fix: handle empty metadata in support messages`
+`feat: add DWH Kafka publisher for dialog messages (AIPL-251)`
+
+## MR Description Template
+
+Use this exact structure:
+
+```md
+<!-- Include this line only when Jira key is present in task docs -->
+**Jira:** [AIPL-XXX](https://spaceneobank.atlassian.net/browse/AIPL-XXX)
+
+## Summary
+
+- **Plan:** `.cursor/plans/<NNN>-<short-slug>.md`
+- **Task:** `.cursor/tasks/<NNN>-<short-slug>.md`
+- <Short change description 1>
+- <Short change description 2>
+- ...
+
+## Changes
+
+| File | Description |
+|------|-------------|
+| path/to/file1.go | What was changed and why |
+| path/to/file2.go | What was changed and why |
+| path/to/file_test.go | New / updated tests |
+
+## Verification
+
+| Command | Result |
+|---------|--------|
+| `ruff check .` | All checks passed |
+| `mypy app tests` | Success: no issues found |
+| `pytest --cov` | N tests passed, coverage XX% |
+| Coverage (new code) | module_name XX% |
+
+## Test plan
+
+- [x] Test case 1 -- what it verifies
+- [x] Test case 2 -- what it verifies
+- [x] All existing tests pass without regression
+
+<!-- Include this section only when there are mandatory preconditions (DB migration, feature flag, config/bootstrap step). -->
+## Prerequisites _(optional, include only when required)_
+
+```sql
+ALTER TABLE ... ADD COLUMN IF NOT EXISTS ...;
+```
+```
+
+## Notes
+
+- Keep placeholders only in the template; replace them with real values in actual MR text.
+- Include the `**Jira:**` line and title suffix `(<JIRA-KEY>)` only if Jira is specified in task docs.
+- Omit the entire `## Prerequisites` section when no mandatory setup is required for rollout or testing.
+- Keep this rule focused on format. Workflow requirements remain in core rules.

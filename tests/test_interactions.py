@@ -4227,3 +4227,253 @@ class TestInteractionRepositoryGetFilterOptions:
         config = [{"field": "Annotators", "type": "multi-select", "source": "quality_control.reviewer_id"}]
         result = await repo.get_filter_options(uuid4(), config)
         assert result == {"Annotators": [str(uid)]}
+
+
+# ---------------------------------------------------------------------------
+# AIPL-311: channel_name field in InteractionShortResponse
+# ---------------------------------------------------------------------------
+
+
+class TestInteractionShortResponseChannelName:
+    """Tests for channel_name field on InteractionShortResponse."""
+
+    def _build_short(self, **overrides: Any) -> InteractionShortResponse:
+        defaults: dict[str, Any] = {
+            "id": uuid4(),
+            "type": EntityType.VOICE,
+            "source": SourceType.ROBOT,
+            "status": "completed",
+            "start_time": datetime(2024, 1, 1, 10, 0, 0),
+            "end_time": datetime(2024, 1, 1, 10, 5, 0),
+            "duration": 300,
+            "dialog_length": 5,
+            "phone_number": "+1234567890",
+            "aiph_scenario_path": "/scenario/path",
+            "hangup_reason": "User",
+            "result_call": "success",
+            "rating": None,
+            "feedback": None,
+            "is_empty": False,
+            "is_problem": False,
+            "is_error": False,
+            "is_transfered_to_operator": False,
+            "language": None,
+            "project_id": uuid4(),
+            "channel_id": uuid4(),
+            "channel_name": None,
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "duration_info": DurationInfo(phrase_count=5, duration_seconds=300),
+            "score": None,
+            "annotator_id": None,
+        }
+        defaults.update(overrides)
+        return InteractionShortResponse(**defaults)
+
+    def test_channel_name_present(self) -> None:
+        """channel_name is populated when provided."""
+        resp = self._build_short(channel_name="Sales Channel")
+        assert resp.channel_name == "Sales Channel"
+
+    def test_channel_name_null_by_default(self) -> None:
+        """channel_name defaults to None."""
+        resp = self._build_short()
+        assert resp.channel_name is None
+
+    def test_channel_name_null_when_channel_id_null(self) -> None:
+        """channel_name is None when channel_id is also None."""
+        resp = self._build_short(channel_id=None, channel_name=None)
+        assert resp.channel_id is None
+        assert resp.channel_name is None
+
+    def test_channel_name_with_channel_id(self) -> None:
+        """channel_name is set alongside channel_id."""
+        cid = uuid4()
+        resp = self._build_short(channel_id=cid, channel_name="Support")
+        assert resp.channel_id == cid
+        assert resp.channel_name == "Support"
+
+    def test_channel_name_wrong_type_rejected(self) -> None:
+        """channel_name with non-string type is rejected."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(channel_name=12345)
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_channel_name(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions response includes channel_name when channel exists."""
+    channel_id = uuid4()
+    item = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        status="completed",
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        duration=300,
+        dialog_length=5,
+        phone_number="+1234567890",
+        aiph_scenario_path="/scenario/test",
+        hangup_reason="User",
+        result_call="success",
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        is_transfered_to_operator=False,
+        language=None,
+        project_id=uuid4(),
+        channel_id=channel_id,
+        channel_name="Sales Channel",
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=5, duration_seconds=300),
+        score=None,
+        annotator_id=None,
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        resp_item = data["items"][0]
+        assert resp_item["channel_id"] == str(channel_id)
+        assert resp_item["channel_name"] == "Sales Channel"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_channel_name_null_when_no_channel(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that channel_name is null when channel_id is null."""
+    item = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        status="completed",
+        start_time=datetime(2024, 1, 1, 10, 0, 0),
+        end_time=datetime(2024, 1, 1, 10, 5, 0),
+        duration=300,
+        dialog_length=5,
+        phone_number="+1234567890",
+        aiph_scenario_path=None,
+        hangup_reason=None,
+        result_call=None,
+        rating=None,
+        feedback=None,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        is_transfered_to_operator=False,
+        language=None,
+        project_id=uuid4(),
+        channel_id=None,
+        channel_name=None,
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=5, duration_seconds=300),
+        score=None,
+        annotator_id=None,
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        resp_item = data["items"][0]
+        assert resp_item["channel_id"] is None
+        assert resp_item["channel_name"] is None
+
+
+class TestInteractionServiceChannelName:
+    """Tests for channel_name population in InteractionService._to_short_response()."""
+
+    @staticmethod
+    def _make_interaction(channel: Any = None, channel_id: Any = None) -> MagicMock:
+        """Build a mock Interaction ORM model."""
+        from app.infra.db.models.interaction import Interaction
+
+        mock = MagicMock(spec=Interaction)
+        mock.id = uuid4()
+        mock.type = EntityType.VOICE
+        mock.source = SourceType.ROBOT
+        mock.status = "completed"
+        mock.start_time = datetime(2024, 1, 1, 10, 0, 0)
+        mock.end_time = datetime(2024, 1, 1, 10, 5, 0)
+        mock.duration = 300
+        mock.dialog_length = 5
+        mock.phone_number = "+1234567890"
+        mock.aiph_scenario_path = "/scenario/path"
+        mock.hangup_reason = "User"
+        mock.result_call = "success"
+        mock.rating = None
+        mock.feedback = None
+        mock.is_empty = False
+        mock.is_problem = False
+        mock.is_error = False
+        mock.is_transfered_to_operator = False
+        mock.language = None
+        mock.project_id = uuid4()
+        mock.channel_id = channel_id
+        mock.channel = channel
+        mock.created_at = datetime(2024, 1, 1, 10, 0, 0)
+        mock.quality_controls = []
+        return mock
+
+    def test_channel_name_populated_from_channel(self) -> None:
+        """channel_name is set from channel.name when channel exists."""
+        from app.services.interaction import InteractionService
+
+        channel = MagicMock()
+        channel.name = "Support Channel"
+        interaction = self._make_interaction(channel=channel, channel_id=uuid4())
+
+        service = InteractionService(MagicMock(spec=AsyncSession))
+        result = service._to_short_response(interaction)
+
+        assert result.channel_name == "Support Channel"
+
+    def test_channel_name_null_when_no_channel(self) -> None:
+        """channel_name is None when channel is None."""
+        from app.services.interaction import InteractionService
+
+        interaction = self._make_interaction(channel=None, channel_id=None)
+
+        service = InteractionService(MagicMock(spec=AsyncSession))
+        result = service._to_short_response(interaction)
+
+        assert result.channel_name is None
+
+    def test_channel_name_null_when_channel_id_set_but_channel_missing(self) -> None:
+        """channel_name is None when channel_id exists but channel record is missing."""
+        from app.services.interaction import InteractionService
+
+        interaction = self._make_interaction(channel=None, channel_id=uuid4())
+
+        service = InteractionService(MagicMock(spec=AsyncSession))
+        result = service._to_short_response(interaction)
+
+        assert result.channel_id is not None
+        assert result.channel_name is None

@@ -170,7 +170,7 @@ class InteractionRepository:
             .join(project_model, model.project_id == project_model.id)
             .where(model.id == interaction_id)
             .options(
-                joinedload(model.project),
+                joinedload(model.project).selectinload(project_model.channels),
                 joinedload(model.channel),
                 selectinload(model.quality_controls),
                 selectinload(model.messages),
@@ -219,7 +219,7 @@ class InteractionRepository:
         query: Any = (
             select(model)
             .join(project_model, model.project_id == project_model.id)
-            .options(selectinload(model.quality_controls))
+            .options(selectinload(model.quality_controls), joinedload(model.channel))
             .order_by(model.start_time.desc())
         )
         query = self._apply_common_filters(
