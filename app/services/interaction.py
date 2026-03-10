@@ -98,6 +98,7 @@ class InteractionService:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        is_empty: bool = False,
     ) -> InteractionListResponse:
         """Get paginated list of all interactions (RASA + LLM) with optional filters."""
         filter_kwargs: dict[str, Any] = {
@@ -126,6 +127,7 @@ class InteractionService:
             "script_score": script_score,
             "ai_score": ai_score,
             "reviewer_id": reviewer_id,
+            "is_empty": is_empty,
         }
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
         total = await self._repo.get_total_count(**filter_kwargs)

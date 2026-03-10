@@ -537,6 +537,7 @@ async def test_list_interactions_all_filters_forwarded(
             "&status=completed"
             "&source=ROBOT"
             "&result_call=success"
+            "&is_empty=true"
             "&offset=5"
             "&limit=10"
         )
@@ -552,6 +553,7 @@ async def test_list_interactions_all_filters_forwarded(
         assert call_kwargs["status"] == "completed"
         assert call_kwargs["source"] == SourceType.ROBOT
         assert call_kwargs["result_call"] == ["success"]
+        assert call_kwargs["is_empty"] is True
         assert call_kwargs["offset"] == 5
         assert call_kwargs["limit"] == 10
 
@@ -4477,3 +4479,140 @@ class TestInteractionServiceChannelName:
 
         assert result.channel_id is not None
         assert result.channel_name is None
+
+
+# ==================== is_empty filter tests (Task 035 / AIPL-316) ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_is_empty_defaults_to_false(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """When is_empty is not provided, it defaults to False (excludes empty dialogs)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_empty"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_is_empty_false_explicit(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Explicitly passing is_empty=false forwards False to the service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?is_empty=false")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_empty"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_is_empty_true(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Passing is_empty=true forwards True to the service (include empty dialogs)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?is_empty=true")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_empty"] is True
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_is_empty_invalid_value_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Non-boolean is_empty value returns HTTP 400."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?is_empty=notabool")
+
+        assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_is_empty_combined_with_other_filters(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """is_empty works correctly in combination with other filters."""
+    project_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        from app.services.project import ProjectNotFoundError
+
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        mock_project_service = AsyncMock()
+        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
+        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+
+        response = await test_client.get(
+            f"/interactions?project_id={project_id}&status=completed&is_empty=true&language=RU"
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["is_empty"] is True
+        assert call_kwargs["project_id"] == project_id
+        assert call_kwargs["status"] == "completed"
+        assert call_kwargs["language"] == LanguageType.RU
+
+
+class TestInteractionFilterParamsFullIsEmpty:
+    """Tests for InteractionFilterParamsFull.is_empty field validation."""
+
+    def test_is_empty_defaults_to_false(self) -> None:
+        """is_empty defaults to False when not provided."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull()
+        assert params.is_empty is False
+
+    def test_is_empty_true_accepted(self) -> None:
+        """is_empty=True is accepted."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(is_empty=True)
+        assert params.is_empty is True
+
+    def test_is_empty_false_accepted(self) -> None:
+        """is_empty=False is accepted."""
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(is_empty=False)
+        assert params.is_empty is False
+
+    def test_is_empty_wrong_type_rejected(self) -> None:
+        """Non-boolean is_empty is rejected by Pydantic."""
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParamsFull.model_validate({"is_empty": "not_a_bool"})
