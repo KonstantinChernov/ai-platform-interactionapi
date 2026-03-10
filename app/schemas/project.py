@@ -110,6 +110,14 @@ class ProjectResponse(ProjectBase):
         default=None,
         description="Typed filter configuration (field + type only)",
     )
+    has_quality_control: bool = Field(
+        default=False,
+        description="Whether this project supports Quality Control (true if any channel contains 'collection')",
+    )
+    has_annotations: bool = Field(
+        default=False,
+        description="Whether this project supports Annotations (true if any channel contains 'collection')",
+    )
     created_at: datetime = Field(..., description="Creation timestamp")
     updated_at: datetime = Field(..., description="Last update timestamp")
 

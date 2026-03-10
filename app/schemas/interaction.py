@@ -237,6 +237,14 @@ class ProjectShortResponse(BaseModel):
 
     id: UUID = Field(..., description="Project unique identifier")
     name: str = Field(..., description="Project name")
+    has_quality_control: bool = Field(
+        default=False,
+        description="Whether this project supports Quality Control",
+    )
+    has_annotations: bool = Field(
+        default=False,
+        description="Whether this project supports Annotations",
+    )
 
     model_config = {"from_attributes": True}
 

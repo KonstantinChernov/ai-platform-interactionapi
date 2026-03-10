@@ -24,19 +24,34 @@ class ProjectService:
         self._session = session
         self._repo = ProjectRepository(session)
 
+    @staticmethod
+    def _is_collection_project(channels: "Any") -> bool:
+        """Check if any channel name contains 'collection' (case-insensitive)."""
+        if not channels:
+            return False
+        return any("collection" in getattr(ch, "name", "").lower() for ch in channels)
+
+    def _to_response(self, project: "Any") -> ProjectResponse:
+        """Convert ORM project to ProjectResponse with computed feature flags."""
+        is_collection = self._is_collection_project(project.channels)
+        resp = ProjectResponse.model_validate(project)
+        resp.has_quality_control = is_collection
+        resp.has_annotations = is_collection
+        return resp
+
     async def get_project(self, project_id: UUID) -> ProjectResponse:
         """Get a project by ID."""
         project = await self._repo.get_by_id(project_id)
         if project is None:
             raise ProjectNotFoundError(project_id)
-        return ProjectResponse.model_validate(project)
+        return self._to_response(project)
 
     async def list_projects(self, offset: int = 0, limit: int = 20) -> ProjectListResponse:
         """Get paginated list of projects."""
         projects = await self._repo.get_list(offset=offset, limit=limit)
         total = await self._repo.get_total_count()
         return ProjectListResponse(
-            items=[ProjectResponse.model_validate(p) for p in projects],
+            items=[self._to_response(p) for p in projects],
             total=total,
             offset=offset,
             limit=limit,
@@ -65,7 +80,7 @@ class ProjectService:
         )
         project = await self._repo.create(project)
         await self._session.commit()
-        return ProjectResponse.model_validate(project)
+        return self._to_response(project)
 
     async def update_project(self, project_id: UUID, data: ProjectUpdate) -> ProjectResponse:
         """Update an existing project."""
@@ -79,7 +94,7 @@ class ProjectService:
 
         project = await self._repo.update(project)
         await self._session.commit()
-        return ProjectResponse.model_validate(project)
+        return self._to_response(project)
 
     async def delete_project(self, project_id: UUID) -> None:
         """Delete a project."""
