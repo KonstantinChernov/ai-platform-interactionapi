@@ -49,6 +49,7 @@ INTERACTION_SHORT_RESPONSE_DEFAULT_COLUMNS: list[str] = [
     "language",
     "project_id",
     "channel_id",
+    "channel_name",
     "created_at",
     "duration_info",
     "score",
