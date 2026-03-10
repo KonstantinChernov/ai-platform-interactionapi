@@ -79,6 +79,11 @@ async def list_interactions(
         default=None, description="Filter by AI score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     ),
     reviewer_id: UUID | None = Query(default=None, description="Filter by annotator/reviewer ID"),
+    is_empty: bool = Query(
+        default=False,
+        description="When false (default), exclude empty dialogs (is_empty=false and dialog_length!=0). "
+        "When true, return all interactions including empty ones.",
+    ),
 ) -> InteractionListResponse | Any:
     """Get paginated list of all interactions."""
     service = InteractionService(db)
@@ -110,6 +115,7 @@ async def list_interactions(
         script_score=script_score,
         ai_score=ai_score,
         reviewer_id=reviewer_id,
+        is_empty=is_empty,
     )
 
     if project_id is not None:

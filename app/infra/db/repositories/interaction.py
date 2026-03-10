@@ -86,8 +86,13 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        is_empty: bool = False,
     ) -> Any:
         """Apply all filter clauses to a query. Shared across get_list, get_total_count, get_for_export."""
+        if not is_empty:
+            query = query.where(model.is_empty == False)  # noqa: E712
+            query = query.where(model.dialog_length != 0)
+
         if dialog_type is not None:
             query = query.where(project_model.dialog_type == dialog_type)
         if project_id is not None:
@@ -212,6 +217,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        is_empty: bool = False,
     ) -> "list[Interaction]":
         """Get paginated list of interactions with filters."""
         model = self._get_model()
@@ -251,6 +257,7 @@ class InteractionRepository:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            is_empty=is_empty,
         )
         query = query.offset(offset).limit(limit)
         result: Any = await self._session.execute(query)
@@ -283,6 +290,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        is_empty: bool = False,
     ) -> int:
         """Get total count of interactions with filters."""
         model = self._get_model()
@@ -317,6 +325,7 @@ class InteractionRepository:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            is_empty=is_empty,
         )
         result: Any = await self._session.execute(query)
         return int(result.scalar_one())
@@ -443,6 +452,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        is_empty: bool = False,
     ) -> "list[Interaction]":
         """Get interactions with eagerly loaded messages and quality_controls for export (no pagination)."""
         model = self._get_model()
@@ -485,6 +495,7 @@ class InteractionRepository:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            is_empty=is_empty,
         )
         result: Any = await self._session.execute(query)
         return list(result.unique().scalars().all())

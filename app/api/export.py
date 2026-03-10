@@ -79,6 +79,10 @@ async def export_dialogs(
         default=None, description="Filter by AI score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     ),
     reviewer_id: UUID | None = Query(default=None, description="Filter by annotator/reviewer ID"),
+    is_empty: bool = Query(
+        default=False,
+        description="When false (default), exclude empty dialogs. When true, return all including empty ones.",
+    ),
 ) -> StreamingResponse:
     """Export dialog data to XLSX."""
     service = ExportService(db)
@@ -108,6 +112,7 @@ async def export_dialogs(
         script_score=script_score,
         ai_score=ai_score,
         reviewer_id=reviewer_id,
+        is_empty=is_empty,
     )
 
     return StreamingResponse(
