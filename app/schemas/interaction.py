@@ -115,6 +115,7 @@ class InteractionShortResponse(BaseModel):
     duration_info: DurationInfo = Field(..., description="Combined duration (phrase count + seconds)")
     score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
     annotator_id: UUID | None = Field(default=None, description="Reviewer/annotator ID from quality control")
+    tools_used: list[str] = Field(default_factory=list, description="List of tools used during the interaction")
 
     model_config = {"from_attributes": True}
 
@@ -351,6 +352,7 @@ class InteractionBaseDetailResponse(BaseModel):
     duration_info: DurationInfo = Field(..., description="Combined duration (phrase count + seconds)")
     score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
     annotator_id: UUID | None = Field(default=None, description="Reviewer/annotator ID from quality control")
+    tools_used: list[str] = Field(default_factory=list, description="List of tools used during the interaction")
 
     messages: list[MessageResponse] = Field(default_factory=list, description="Interaction messages")
     quality_controls: list[QualityControlResponse] = Field(default_factory=list, description="Quality control records")
