@@ -444,8 +444,6 @@ async def test_list_interactions_with_filters(
     mock_db_session: MagicMock,
 ) -> None:
     """Test that list interactions respects filter parameters."""
-    from app.services.project import ProjectNotFoundError
-
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -456,10 +454,6 @@ async def test_list_interactions_with_filters(
             limit=20,
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             f"/interactions?project_id={project_id}&status=completed&source=ROBOT&dialog_type=RASA"
@@ -508,8 +502,6 @@ async def test_list_interactions_all_filters_forwarded(
     mock_db_session: MagicMock,
 ) -> None:
     """Test that ALL filter parameters are correctly parsed and forwarded to service."""
-    from app.services.project import ProjectNotFoundError
-
     project_id = uuid4()
     channel_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
@@ -521,10 +513,6 @@ async def test_list_interactions_all_filters_forwarded(
             limit=20,
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             "/interactions"
@@ -1050,6 +1038,46 @@ class TestMessageResponseMetaDataValidation:
 
         with pytest.raises(ValidationError):
             self._build_message(True)
+
+
+class TestMessageResponseMessageTimeMilliseconds:
+    """Tests that MessageResponse.message_time is serialized with millisecond precision."""
+
+    def _build_message(self, message_time: datetime) -> MessageResponse:
+        return MessageResponse(
+            id=1,
+            aiph_message_id=None,
+            message_time=message_time,
+            role=SpeakerRole.USER,
+            content="Hello",
+            meta_data=None,
+            feedback=None,
+            rating=None,
+        )
+
+    def test_message_time_includes_milliseconds_when_zero(self) -> None:
+        """message_time with zero microseconds still includes .000 in serialized output."""
+        msg = self._build_message(datetime(2024, 1, 1, 10, 0, 0, tzinfo=UTC))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-01-01T10:00:00.000+00:00"
+
+    def test_message_time_includes_milliseconds_when_nonzero(self) -> None:
+        """message_time with non-zero microseconds is truncated to milliseconds."""
+        msg = self._build_message(datetime(2024, 1, 1, 10, 0, 0, 123456, tzinfo=UTC))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-01-01T10:00:00.123+00:00"
+
+    def test_message_time_naive_datetime(self) -> None:
+        """message_time without timezone still includes milliseconds."""
+        msg = self._build_message(datetime(2024, 1, 1, 10, 0, 0))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-01-01T10:00:00.000"
+
+    def test_message_time_millisecond_precision(self) -> None:
+        """message_time preserves millisecond precision (3 decimal places)."""
+        msg = self._build_message(datetime(2024, 6, 15, 14, 30, 45, 500000, tzinfo=UTC))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-06-15T14:30:45.500+00:00"
 
 
 @pytest.mark.asyncio
@@ -1755,8 +1783,6 @@ async def test_list_interactions_message_content_search_combined_with_other_filt
     mock_db_session: MagicMock,
 ) -> None:
     """Test that message_content_search works together with other filter parameters."""
-    from app.services.project import ProjectNotFoundError
-
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -1767,10 +1793,6 @@ async def test_list_interactions_message_content_search_combined_with_other_filt
             limit=20,
         )
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             f"/interactions?project_id={project_id}&status=completed&message_content_search=hello"
@@ -1921,6 +1943,7 @@ class TestInteractionServiceMessageContentSearch:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(message_content_search="hello world")
@@ -1939,6 +1962,7 @@ class TestInteractionServiceMessageContentSearch:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(message_content_search="test query")
@@ -1957,6 +1981,7 @@ class TestInteractionServiceMessageContentSearch:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions()
@@ -2046,354 +2071,6 @@ class TestLlmMetaResponseIsRag:
 
 
 # ==================== DeltamMetaResponse.meta_data Tests (Task 026) ====================
-
-
-# ==================== Dynamic Response Columns Tests (Task 027) ====================
-
-
-class TestInteractionServiceTrimItems:
-    """Tests for InteractionService.trim_items static method."""
-
-    @staticmethod
-    def _build_short(**overrides: Any) -> InteractionShortResponse:
-        defaults: dict[str, Any] = {
-            "id": uuid4(),
-            "type": EntityType.VOICE,
-            "source": SourceType.ROBOT,
-            "status": "completed",
-            "start_time": datetime(2024, 1, 1, 10, 0, 0),
-            "end_time": datetime(2024, 1, 1, 10, 5, 0),
-            "duration": 300,
-            "dialog_length": 5,
-            "phone_number": "+1234567890",
-            "result_call": "success",
-            "rating": None,
-            "feedback": None,
-            "is_empty": False,
-            "is_problem": False,
-            "is_error": False,
-            "is_transfered_to_operator": False,
-            "language": None,
-            "project_id": uuid4(),
-            "channel_id": uuid4(),
-            "created_at": datetime(2024, 1, 1, 10, 0, 0),
-            "duration_info": DurationInfo(phrase_count=5, duration_seconds=300),
-        }
-        defaults.update(overrides)
-        return InteractionShortResponse(**defaults)
-
-    def test_trim_items_returns_only_specified_columns(self) -> None:
-        """trim_items returns dicts with only the specified columns."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        result = InteractionService.trim_items([item], ["id", "status", "phone_number"])
-        assert len(result) == 1
-        assert set(result[0].keys()) == {"id", "status", "phone_number", "duration_info", "score", "annotator_id"}
-
-    def test_trim_items_always_includes_id(self) -> None:
-        """trim_items always includes 'id' even if not in response_columns."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        result = InteractionService.trim_items([item], ["status"])
-        assert "id" in result[0]
-
-    def test_trim_items_ignores_invalid_columns(self) -> None:
-        """trim_items silently ignores column names not in InteractionShortResponse."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        result = InteractionService.trim_items([item], ["id", "status", "nonexistent_field", "bogus"])
-        assert set(result[0].keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
-
-    def test_trim_items_empty_columns_returns_only_id(self) -> None:
-        """trim_items with empty list returns only 'id'."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        result = InteractionService.trim_items([item], [])
-        assert set(result[0].keys()) == {"id", "duration_info", "score", "annotator_id"}
-
-    def test_trim_items_all_columns_returns_full_response(self) -> None:
-        """trim_items with all valid columns returns all fields."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        all_fields = list(InteractionShortResponse.model_fields.keys())
-        result = InteractionService.trim_items([item], all_fields)
-        assert set(result[0].keys()) == set(all_fields)
-
-    def test_trim_items_multiple_items(self) -> None:
-        """trim_items trims multiple items consistently."""
-        from app.services.interaction import InteractionService
-
-        items = [self._build_short(), self._build_short()]
-        result = InteractionService.trim_items(items, ["id", "status"])
-        assert len(result) == 2
-        for r in result:
-            assert set(r.keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
-
-    def test_trim_items_serializes_uuid_as_string(self) -> None:
-        """trim_items serializes UUIDs as strings (mode='json')."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        result = InteractionService.trim_items([item], ["id", "project_id"])
-        assert isinstance(result[0]["id"], str)
-        assert isinstance(result[0]["project_id"], str)
-
-    def test_trim_items_serializes_datetime_as_string(self) -> None:
-        """trim_items serializes datetimes as ISO strings (mode='json')."""
-        from app.services.interaction import InteractionService
-
-        item = self._build_short()
-        result = InteractionService.trim_items([item], ["id", "start_time", "created_at"])
-        assert isinstance(result[0]["start_time"], str)
-        assert isinstance(result[0]["created_at"], str)
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_trimmed_response_when_project_has_response_columns(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that list interactions returns trimmed response when project has response_columns."""
-    from app.schemas.project import ProjectResponse
-    from app.services.interaction import InteractionService as RealInteractionService
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Test Project",
-        archived=False,
-        response_columns=["id", "status", "phone_number"],
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mock_interaction_service.trim_items = RealInteractionService.trim_items
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["items"]) == 1
-        assert set(data["items"][0].keys()) == {
-            "id",
-            "status",
-            "phone_number",
-            "duration_info",
-            "score",
-            "annotator_id",
-        }
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_full_response_when_response_columns_is_none(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that list interactions returns full response when project has no response_columns."""
-    from app.schemas.project import ProjectResponse
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Test Project",
-        archived=False,
-        response_columns=None,
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["items"]) == 1
-        all_fields = set(InteractionShortResponse.model_fields.keys())
-        assert set(data["items"][0].keys()) == all_fields
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_full_response_when_response_columns_is_empty(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that list interactions returns full response when response_columns is empty list."""
-    from app.schemas.project import ProjectResponse
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Test Project",
-        archived=False,
-        response_columns=[],
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-        assert response.status_code == 200
-        data = response.json()
-        all_fields = set(InteractionShortResponse.model_fields.keys())
-        assert set(data["items"][0].keys()) == all_fields
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_full_response_when_no_project_id(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that list interactions returns full response when no project_id filter is given."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = mock_interaction_list_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["items"]) == 1
-        all_fields = set(InteractionShortResponse.model_fields.keys())
-        assert set(data["items"][0].keys()) == all_fields
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_trimmed_response_invalid_columns_ignored(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that invalid column names in response_columns are silently ignored."""
-    from app.schemas.project import ProjectResponse
-    from app.services.interaction import InteractionService as RealInteractionService
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Test Project",
-        archived=False,
-        response_columns=["id", "status", "nonexistent_field", "bogus_column"],
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mock_interaction_service.trim_items = RealInteractionService.trim_items
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert set(data["items"][0].keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_trimmed_response_id_always_present(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that 'id' is always present in trimmed response even if not in response_columns."""
-    from app.schemas.project import ProjectResponse
-    from app.services.interaction import InteractionService as RealInteractionService
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Test Project",
-        archived=False,
-        response_columns=["status", "phone_number"],
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mock_interaction_service.trim_items = RealInteractionService.trim_items
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-        assert response.status_code == 200
-        data = response.json()
-        assert "id" in data["items"][0]
-        assert set(data["items"][0].keys()) == {
-            "id",
-            "status",
-            "phone_number",
-            "duration_info",
-            "score",
-            "annotator_id",
-        }
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_project_not_found_returns_full_response(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that if project is not found, full response is returned (no error)."""
-    from app.services.project import ProjectNotFoundError
-
-    project_id = uuid4()
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-        assert response.status_code == 200
-        data = response.json()
-        all_fields = set(InteractionShortResponse.model_fields.keys())
-        assert set(data["items"][0].keys()) == all_fields
 
 
 class TestDeltamMetaResponseMetaData:
@@ -3497,6 +3174,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(aiph_scenario_path="/scenario/test")
@@ -3514,6 +3192,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(hangup_reason="User")
@@ -3531,6 +3210,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(dialog_length_min=5, dialog_length_max=20)
@@ -3552,6 +3232,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(result_call=["success", "failure"])
@@ -3569,6 +3250,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(tts_score=[3], asr_score=[1, 2], script_score=[2], ai_score=[1, 3])
@@ -3589,6 +3271,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         rid = uuid4()
@@ -3607,6 +3290,7 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions()
@@ -3787,18 +3471,12 @@ class TestRasaFilterAPIEndpoint:
     @pytest.mark.asyncio
     async def test_combined_filters(self, test_client: AsyncClient) -> None:
         """All new filters can be combined with existing ones."""
-        from app.services.project import ProjectNotFoundError
-
         pid = uuid4()
         rid = uuid4()
         with pytest.MonkeyPatch.context() as mp:
             mock_svc = AsyncMock()
             mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
             mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
-
-            mock_psvc = AsyncMock()
-            mock_psvc.get_project.side_effect = ProjectNotFoundError(pid)
-            mp.setattr("app.api.interactions.ProjectService", lambda db: mock_psvc)
 
             response = await test_client.get(
                 f"/interactions?project_id={pid}"
@@ -3978,7 +3656,7 @@ class TestRasaFilterSchemaValidation:
         assert params.reviewer_id is None
 
 
-# ==================== InteractionListResponse filter field Tests (Task 030) ====================
+# ==================== InteractionListResponse filter field Tests (Task 038) ====================
 
 
 class TestInteractionListResponseFilterField:
@@ -3989,246 +3667,276 @@ class TestInteractionListResponseFilterField:
         assert resp.filter is None
 
     def test_filter_field_accepts_dict(self) -> None:
-        opts = {"Date": {"from": "2024-01-01", "to": "2024-12-31"}, "Phone": ["+123"]}
+        opts = {"start_date": {"from": "2024-01-01", "to": "2024-12-31"}, "status": ["completed"]}
         resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=opts)
         assert resp.filter == opts
 
     def test_filter_field_serialized_in_json(self) -> None:
-        opts = {"Phone": ["+1", "+2"]}
+        opts = {"status": ["completed", "failed"]}
         resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=opts)
         dumped = resp.model_dump(mode="json")
         assert dumped["filter"] == opts
 
 
-# ==================== Filter options in list interactions API (Task 030) ====================
+# ==================== Hardcoded filter options Tests (Task 038) ====================
+
+
+EXPECTED_FILTER_KEYS = {
+    "status",
+    "source",
+    "result_call",
+    "language",
+    "aiph_scenario_path",
+    "hangup_reason",
+    "channel_id",
+    "start_date",
+    "dialog_length",
+    "duration",
+    "tts_score",
+    "asr_score",
+    "script_score",
+    "ai_score",
+    "reviewer_id",
+}
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_returns_filter_options_when_project_has_filters(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that GET /interactions returns filter options when project has filters configured."""
-    from app.schemas.project import FilterConfigItem, FilterType, ProjectResponse
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Filtered Project",
-        archived=False,
-        filters=[
-            FilterConfigItem(field="Phone", type=FilterType.MULTI_SELECT),
-        ],
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    raw_filters = [{"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"}]
-    filter_opts = {"Phone": ["+123", "+456"]}
-
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mock_interaction_service.get_filter_options.return_value = filter_opts
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mock_project_service.get_raw_filters.return_value = raw_filters
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert "filter" in data
-    assert data["filter"] == filter_opts
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_no_filter_when_project_has_no_filters(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
-) -> None:
-    """Test that GET /interactions returns filter=null when project has no filters configured."""
-    from app.schemas.project import ProjectResponse
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="No-Filter Project",
-        archived=False,
-        filters=None,
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-
-    with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}")
-
-    assert response.status_code == 200
-    data = response.json()
-    assert data["filter"] is None
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_no_filter_when_no_project_id(
+async def test_list_interactions_filter_always_populated(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that GET /interactions returns filter=null when no project_id provided."""
+    """Test that filter is always populated in the list response with all hardcoded keys."""
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        mock_service.list_interactions.return_value = list_resp
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get("/interactions")
 
     assert response.status_code == 200
     data = response.json()
-    assert data["filter"] is None
+    assert data["filter"] is not None
+    assert set(data["filter"].keys()) == EXPECTED_FILTER_KEYS
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_included_in_trimmed_response(
+async def test_list_interactions_filter_populated_without_project_id(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
-    mock_interaction_list_response: InteractionListResponse,
 ) -> None:
-    """Test that filter options are included even when response is trimmed by response_columns."""
-    from app.schemas.project import FilterConfigItem, FilterType, ProjectResponse
-    from app.services.interaction import InteractionService as RealInteractionService
-
-    project_id = mock_interaction_list_response.items[0].project_id
-    project_resp = ProjectResponse(
-        id=project_id,
-        name="Trimmed + Filtered",
-        archived=False,
-        filters=[FilterConfigItem(field="Phone", type=FilterType.MULTI_SELECT)],
-        response_columns=["id", "status"],
-        created_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-        updated_at="2024-01-01T00:00:00Z",  # type: ignore[arg-type]
-    )
-    raw_filters = [{"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"}]
-    filter_opts = {"Phone": ["+999"]}
-
+    """Test that filter is returned even when project_id is not provided (global scope)."""
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
     with pytest.MonkeyPatch.context() as mp:
-        mock_interaction_service = AsyncMock()
-        mock_interaction_service.list_interactions.return_value = mock_interaction_list_response
-        mock_interaction_service.trim_items = RealInteractionService.trim_items
-        mock_interaction_service.get_filter_options.return_value = filter_opts
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_interaction_service)
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = list_resp
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.return_value = project_resp
-        mock_project_service.get_raw_filters.return_value = raw_filters
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
+        response = await test_client.get("/interactions")
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["filter"] is not None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_populated_with_project_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filter values are correctly scoped when project_id is provided."""
+    project_id = uuid4()
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["status"] = ["completed", "failed"]
+    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = list_resp
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
         response = await test_client.get(f"/interactions?project_id={project_id}")
 
     assert response.status_code == 200
     data = response.json()
-    assert "filter" in data
-    assert data["filter"] == filter_opts
-    assert set(data["items"][0].keys()) == {"id", "status", "duration_info", "score", "annotator_id"}
+    assert data["filter"] is not None
+    assert data["filter"]["status"] == ["completed", "failed"]
 
 
-# ==================== Repository get_filter_options Tests (Task 030) ====================
+@pytest.mark.asyncio
+async def test_list_interactions_filter_range_format_for_integer_and_datetime(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that integer and datetime filter options are returned as from/to ranges."""
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["start_date"] = {"from": "2024-01-01", "to": "2024-12-31"}
+    filter_opts["dialog_length"] = {"from": 0, "to": 100}
+    filter_opts["duration"] = {"from": 10, "to": 600}
+    filter_opts["tts_score"] = {"from": 1.0, "to": 3.0}
+    filter_opts["asr_score"] = {"from": 1.0, "to": 3.0}
+    filter_opts["script_score"] = {"from": 1.0, "to": 3.0}
+    filter_opts["ai_score"] = {"from": 1.0, "to": 3.0}
+    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = list_resp
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+    assert response.status_code == 200
+    data = response.json()
+    for key in ("start_date", "dialog_length", "duration", "tts_score", "asr_score", "script_score", "ai_score"):
+        assert isinstance(data["filter"][key], dict), f"{key} should be a range dict"
+        assert "from" in data["filter"][key]
+        assert "to" in data["filter"][key]
 
 
-class TestInteractionRepositoryGetFilterOptions:
+# ==================== Repository get_filter_options Tests (Task 038) ====================
+
+
+class TestInteractionRepositoryGetFilterOptionsHardcoded:
+    """Tests for the hardcoded get_filter_options implementation."""
+
     @staticmethod
     def _make_repo(mock_session: AsyncMock) -> "Any":
         from app.infra.db.repositories.interaction import InteractionRepository
 
         return InteractionRepository(mock_session)
 
-    @staticmethod
-    def _setup_mock_session_for_distinct(values: list[tuple["Any", ...]]) -> AsyncMock:
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_result.all.return_value = values
-        mock_session.execute.return_value = mock_result
-        return mock_session
-
-    @staticmethod
-    def _setup_mock_session_for_range(min_val: "Any", max_val: "Any") -> AsyncMock:
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_result.one.return_value = (min_val, max_val)
-        mock_session.execute.return_value = mock_result
-        return mock_session
-
     @pytest.mark.asyncio
-    async def test_get_filter_options_multi_select(self) -> None:
-        """Multi-select filters return distinct values."""
-        values = [("+123",), ("+456",)]
-        mock_session = self._setup_mock_session_for_distinct(values)
+    async def test_get_filter_options_returns_all_keys(self) -> None:
+        """get_filter_options returns all expected hardcoded keys."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result_distinct = MagicMock()
+        mock_result_distinct.all.return_value = []
+        mock_result_range = MagicMock()
+        mock_result_range.one.return_value = (None, None)
+        mock_session.execute.return_value = mock_result_distinct
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
-        config = [{"field": "Phone", "type": "multi-select", "source": "interaction.phone_number"}]
-        result = await repo.get_filter_options(uuid4(), config)
-        assert result == {"Phone": ["+123", "+456"]}
+        result = await repo.get_filter_options(uuid4())
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
     @pytest.mark.asyncio
-    async def test_get_filter_options_date_range(self) -> None:
-        """Date-range filters return min/max formatted as YYYY-MM-DD."""
+    async def test_get_filter_options_global_scope(self) -> None:
+        """get_filter_options works with project_id=None (global)."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(None)
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_multi_select_returns_lists(self) -> None:
+        """Multi-select filters return lists of distinct values."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        statuses = [("completed",), ("failed",)]
+        mock_session.execute.side_effect = self._multi_execute_side_effect(distinct_values={"status": statuses})
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(uuid4())
+        assert isinstance(result["status"], list)
+        assert "completed" in result["status"]
+        assert "failed" in result["status"]
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_range_returns_from_to(self) -> None:
+        """Range filters return {from, to} dicts."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(range_values={"dialog_length": (5, 100)})
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(uuid4())
+        assert isinstance(result["dialog_length"], dict)
+        assert result["dialog_length"]["from"] == 5
+        assert result["dialog_length"]["to"] == 100
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_date_range_formatted(self) -> None:
+        """Date-range filter returns dates formatted as YYYY-MM-DD."""
         from datetime import datetime as dt
 
-        min_dt = dt(2024, 1, 1, 0, 0, 0)
-        max_dt = dt(2024, 12, 31, 23, 59, 59)
-        mock_session = self._setup_mock_session_for_range(min_dt, max_dt)
-        repo = self._make_repo(mock_session)
-        config = [{"field": "Date", "type": "date-range", "source": "interaction.start_time"}]
-        result = await repo.get_filter_options(uuid4(), config)
-        assert result == {"Date": {"from": "2024-01-01", "to": "2024-12-31"}}
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_skips_invalid_source(self) -> None:
-        """Entries with unknown source are silently skipped."""
         mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(
+            range_values={"start_date": (dt(2024, 1, 1), dt(2024, 12, 31))}
+        )
         repo = self._make_repo(mock_session)
-        config = [{"field": "X", "type": "multi-select", "source": "unknown_table.col"}]
-        result = await repo.get_filter_options(uuid4(), config)
-        assert result == {}
+        result = await repo.get_filter_options(uuid4())
+        assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
 
     @pytest.mark.asyncio
-    async def test_get_filter_options_skips_missing_keys(self) -> None:
-        """Entries missing field/type/source keys are skipped."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        repo = self._make_repo(mock_session)
-        config = [{"field": "X"}, {"type": "multi-select"}, {}]
-        result = await repo.get_filter_options(uuid4(), config)
-        assert result == {}
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_quality_control_source(self) -> None:
-        """Filter with quality_control source builds a join query."""
-        values = [(1,), (2,), (3,)]
-        mock_session = self._setup_mock_session_for_distinct(values)
-        repo = self._make_repo(mock_session)
-        config = [{"field": "Score", "type": "multi-select", "source": "quality_control.tts_score"}]
-        result = await repo.get_filter_options(uuid4(), config)
-        assert result == {"Score": [1, 2, 3]}
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_uuid_values_stringified(self) -> None:
-        """UUID values are converted to strings."""
+    async def test_get_filter_options_uuid_stringified(self) -> None:
+        """UUID values in channel_id and reviewer_id are converted to strings."""
         uid = uuid4()
-        values = [(uid,)]
-        mock_session = self._setup_mock_session_for_distinct(values)
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(
+            distinct_values={"channel_id": [(uid,)], "reviewer_id": [(uid,)]}
+        )
         repo = self._make_repo(mock_session)
-        config = [{"field": "Annotators", "type": "multi-select", "source": "quality_control.reviewer_id"}]
-        result = await repo.get_filter_options(uuid4(), config)
-        assert result == {"Annotators": [str(uid)]}
+        result = await repo.get_filter_options(uuid4())
+        assert result["channel_id"] == [str(uid)]
+        assert result["reviewer_id"] == [str(uid)]
+
+    @staticmethod
+    def _multi_execute_side_effect(
+        distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
+        range_values: dict[str, tuple[Any, Any]] | None = None,
+    ) -> Any:
+        """Build a side_effect callable that returns different results for distinct vs range queries.
+
+        Since the repository executes many queries sequentially, we track call count
+        and return appropriate mock results. Multi-select fields (7) come first,
+        then start_date range (1), then interaction ranges (2), then QC ranges (4),
+        then reviewer_id distinct (1).
+        """
+        if distinct_values is None:
+            distinct_values = {}
+        if range_values is None:
+            range_values = {}
+
+        multi_select_keys = [
+            "status",
+            "source",
+            "result_call",
+            "language",
+            "aiph_scenario_path",
+            "hangup_reason",
+            "channel_id",
+        ]
+        range_keys_order = [
+            "start_date",
+            "dialog_length",
+            "duration",
+            "tts_score",
+            "asr_score",
+            "script_score",
+            "ai_score",
+        ]
+
+        call_count = 0
+
+        async def _side_effect(*args: Any, **kwargs: Any) -> Any:
+            nonlocal call_count
+            idx = call_count
+            call_count += 1
+            mock_result = MagicMock()
+
+            if idx < 7:
+                key = multi_select_keys[idx]
+                mock_result.all.return_value = distinct_values.get(key, [])
+                return mock_result
+            elif idx < 14:
+                key = range_keys_order[idx - 7]
+                min_val, max_val = range_values.get(key, (None, None))
+                mock_result.one.return_value = (min_val, max_val)
+                return mock_result
+            else:
+                key = "reviewer_id"
+                mock_result.all.return_value = distinct_values.get(key, [])
+                return mock_result
+
+        return _side_effect
 
 
 # ---------------------------------------------------------------------------
@@ -4562,15 +4270,9 @@ async def test_list_interactions_is_empty_combined_with_other_filters(
     """is_empty works correctly in combination with other filters."""
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
-        from app.services.project import ProjectNotFoundError
-
         mock_service = AsyncMock()
         mock_service.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        mock_project_service = AsyncMock()
-        mock_project_service.get_project.side_effect = ProjectNotFoundError(project_id)
-        mp.setattr("app.api.interactions.ProjectService", lambda db: mock_project_service)
 
         response = await test_client.get(
             f"/interactions?project_id={project_id}&status=completed&is_empty=true&language=RU"

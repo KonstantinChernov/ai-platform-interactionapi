@@ -330,98 +330,95 @@ class InteractionRepository:
         result: Any = await self._session.execute(query)
         return int(result.scalar_one())
 
-    def _resolve_source(self, source: str) -> tuple[type, Any] | None:
-        """Resolve a ``table.column`` source string to (model_class, column_attr).
-
-        Returns ``None`` when the source cannot be resolved.
-        """
-        if "." not in source:
-            return None
-        table_name, col_name = source.split(".", 1)
-        table_map: dict[str, type] = {
-            "interaction": self._get_model(),
-            "quality_control": self._get_quality_control_model(),
-        }
-        model = table_map.get(table_name)
-        if model is None:
-            return None
-        column = getattr(model, col_name, None)
-        if column is None:
-            return None
-        return model, column
-
     async def get_filter_options(
         self,
-        project_id: UUID,
-        filter_config: list[dict[str, Any]],
+        project_id: UUID | None,
     ) -> dict[str, Any]:
-        """Build filter-option values for each entry in *filter_config*.
+        """Compute hardcoded filter-option values for all accepted endpoint filters.
 
-        The method is **generic**: it reads ``source`` (``table.column``) from
-        each config dict and queries distinct values or min/max ranges
-        accordingly.
+        Multi-select filters return distinct non-null values.
+        Range / date-range filters return ``{"from": min, "to": max}``.
+        Results are scoped by *project_id* when non-null.
         """
         interaction_model = self._get_model()
         qc_model = self._get_quality_control_model()
         result: dict[str, Any] = {}
 
-        for entry in filter_config:
-            field_name: str | None = entry.get("field")
-            filter_type: str | None = entry.get("type")
-            source: str | None = entry.get("source")
-            if not field_name or not filter_type or not source:
-                continue
+        def _project_filter(q: Any) -> Any:
+            if project_id is not None:
+                return q.where(interaction_model.project_id == project_id)
+            return q
 
-            resolved = self._resolve_source(source)
-            if resolved is None:
-                continue
-            source_model, column = resolved
+        multi_select_interaction_fields: list[tuple[str, Any]] = [
+            ("status", interaction_model.status),
+            ("source", interaction_model.source),
+            ("result_call", interaction_model.result_call),
+            ("language", interaction_model.language),
+            ("aiph_scenario_path", interaction_model.aiph_scenario_path),
+            ("hangup_reason", interaction_model.hangup_reason),
+            ("channel_id", interaction_model.channel_id),
+        ]
 
-            is_qc = source_model is qc_model
+        for key, column in multi_select_interaction_fields:
+            query: Any = _project_filter(select(func.distinct(column)).where(column.isnot(None)))
+            rows = await self._session.execute(query)
+            values = [v for (v,) in rows.all()]
+            result[key] = [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
 
-            if filter_type in ("date-range", "range"):
-                if is_qc:
-                    query: Any = (
-                        select(func.min(column), func.max(column))
-                        .select_from(qc_model)
-                        .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-                        .where(interaction_model.project_id == project_id)
-                    )
-                else:
-                    query = select(func.min(column), func.max(column)).where(interaction_model.project_id == project_id)
-                row = await self._session.execute(query)
-                min_val, max_val = row.one()
-                if filter_type == "date-range":
-                    result[field_name] = {
-                        "from": min_val.strftime("%Y-%m-%d") if isinstance(min_val, datetime | date) else min_val,
-                        "to": max_val.strftime("%Y-%m-%d") if isinstance(max_val, datetime | date) else max_val,
-                    }
-                else:
-                    result[field_name] = {
-                        "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
-                        "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
-                    }
+        date_range_query: Any = _project_filter(
+            select(func.min(interaction_model.start_time), func.max(interaction_model.start_time))
+        )
+        row = await self._session.execute(date_range_query)
+        min_dt, max_dt = row.one()
+        result["start_date"] = {
+            "from": min_dt.strftime("%Y-%m-%d") if isinstance(min_dt, datetime | date) else min_dt,
+            "to": max_dt.strftime("%Y-%m-%d") if isinstance(max_dt, datetime | date) else max_dt,
+        }
 
-            elif filter_type in ("multi-select", "single-select"):
-                if is_qc:
-                    query = (
-                        select(func.distinct(column))
-                        .select_from(qc_model)
-                        .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-                        .where(interaction_model.project_id == project_id)
-                        .where(column.isnot(None))
-                    )
-                else:
-                    query = (
-                        select(func.distinct(column))
-                        .where(interaction_model.project_id == project_id)
-                        .where(column.isnot(None))
-                    )
-                rows = await self._session.execute(query)
-                values = [v for (v,) in rows.all()]
-                result[field_name] = [
-                    str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values
-                ]
+        range_interaction_fields: list[tuple[str, Any]] = [
+            ("dialog_length", interaction_model.dialog_length),
+            ("duration", interaction_model.duration),
+        ]
+        for key, column in range_interaction_fields:
+            rq: Any = _project_filter(select(func.min(column), func.max(column)))
+            row = await self._session.execute(rq)
+            min_val, max_val = row.one()
+            result[key] = {
+                "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
+                "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
+            }
+
+        qc_range_fields: list[tuple[str, Any]] = [
+            ("tts_score", qc_model.tts_score),
+            ("asr_score", qc_model.asr_score),
+            ("script_score", qc_model.script_score),
+            ("ai_score", qc_model.ai_score),
+        ]
+        for key, column in qc_range_fields:
+            qc_query: Any = (
+                select(func.min(column), func.max(column))
+                .select_from(qc_model)
+                .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+            )
+            if project_id is not None:
+                qc_query = qc_query.where(interaction_model.project_id == project_id)
+            row = await self._session.execute(qc_query)
+            min_val, max_val = row.one()
+            result[key] = {
+                "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
+                "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
+            }
+
+        reviewer_query: Any = (
+            select(func.distinct(qc_model.reviewer_id))
+            .select_from(qc_model)
+            .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+            .where(qc_model.reviewer_id.isnot(None))
+        )
+        if project_id is not None:
+            reviewer_query = reviewer_query.where(interaction_model.project_id == project_id)
+        rows = await self._session.execute(reviewer_query)
+        result["reviewer_id"] = [str(v) for (v,) in rows.all()]
 
         return result
 

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_serializer, field_validator
 
 from app.infra.db.models.enums import EntityType, LanguageType, SourceType, SpeakerRole
 from app.utils.case_convert import convert_keys_to_snake_case
@@ -128,7 +128,7 @@ class InteractionListResponse(BaseModel):
     limit: int = Field(..., description="Current limit", ge=1)
     filter: dict[str, Any] | None = Field(
         default=None,
-        description="Available filter options for the project's configured filters",
+        description="Available filter option values for all accepted endpoint filters",
     )
 
 
@@ -143,6 +143,10 @@ class MessageResponse(BaseModel):
     meta_data: dict[str, Any] | list[dict[str, Any]] | None = Field(default=None, description="Message metadata")
     feedback: str | None = Field(default=None, description="Message feedback")
     rating: str | None = Field(default=None, description="Message rating")
+
+    @field_serializer("message_time")
+    def _serialize_message_time(self, v: datetime) -> str:
+        return v.isoformat(timespec="milliseconds")
 
     @field_validator("meta_data", mode="before")
     @classmethod

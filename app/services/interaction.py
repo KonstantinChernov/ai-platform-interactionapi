@@ -41,19 +41,6 @@ class InteractionService:
         self._session = session
         self._repo = InteractionRepository(session)
 
-    _ALWAYS_INCLUDED_COLUMNS = {"id", "duration_info", "score", "annotator_id"}
-
-    @staticmethod
-    def trim_items(items: list[InteractionShortResponse], response_columns: list[str]) -> list[dict[str, Any]]:
-        """Trim InteractionShortResponse items to only include specified columns.
-
-        Always includes 'id', 'duration_info', 'score', and 'annotator_id'.
-        Invalid column names are silently ignored.
-        """
-        valid_fields = set(InteractionShortResponse.model_fields.keys())
-        include = InteractionService._ALWAYS_INCLUDED_COLUMNS | {c for c in response_columns if c in valid_fields}
-        return [item.model_dump(mode="json", include=include) for item in items]
-
     async def get_interaction(self, interaction_id: UUID) -> InteractionDetailResponse:
         """Get an interaction by ID with full details (metas loaded based on project)."""
         interaction = await self._repo.get_by_id_with_details(interaction_id)
@@ -63,11 +50,10 @@ class InteractionService:
 
     async def get_filter_options(
         self,
-        project_id: UUID,
-        filter_config: list[dict[str, Any]],
+        project_id: UUID | None,
     ) -> dict[str, Any]:
-        """Fetch available filter option values for the given project."""
-        return await self._repo.get_filter_options(project_id, filter_config)
+        """Fetch available filter option values, scoped by project_id when provided."""
+        return await self._repo.get_filter_options(project_id)
 
     async def list_interactions(
         self,
@@ -131,11 +117,13 @@ class InteractionService:
         }
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
         total = await self._repo.get_total_count(**filter_kwargs)
+        filter_options = await self.get_filter_options(project_id)
         return InteractionListResponse(
             items=[self._to_short_response(i) for i in interactions],
             total=total,
             offset=offset,
             limit=limit,
+            filter=filter_options,
         )
 
     @staticmethod
