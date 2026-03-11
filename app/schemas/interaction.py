@@ -128,7 +128,7 @@ class InteractionListResponse(BaseModel):
     limit: int = Field(..., description="Current limit", ge=1)
     filter: dict[str, Any] | None = Field(
         default=None,
-        description="Available filter options for the project's configured filters",
+        description="Available filter option values for all accepted endpoint filters",
     )
 
 

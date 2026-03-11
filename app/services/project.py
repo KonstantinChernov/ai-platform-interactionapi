@@ -57,13 +57,6 @@ class ProjectService:
             limit=limit,
         )
 
-    async def get_raw_filters(self, project_id: UUID) -> list[dict[str, Any]] | None:
-        """Return the raw JSONB filters for a project (including internal keys like ``source``)."""
-        project = await self._repo.get_by_id(project_id)
-        if project is None:
-            raise ProjectNotFoundError(project_id)
-        return project.filters
-
     async def create_project(self, data: ProjectCreate) -> ProjectResponse:
         """Create a new project."""
         from app.infra.db.models.project import Project
@@ -75,8 +68,6 @@ class ProjectService:
             parent_id=data.parent_id,
             crm=data.crm,
             dialog_type=data.dialog_type,
-            filters=data.filters,
-            response_columns=data.response_columns,
         )
         project = await self._repo.create(project)
         await self._session.commit()

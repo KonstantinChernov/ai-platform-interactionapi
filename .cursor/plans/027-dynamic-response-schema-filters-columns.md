@@ -1,4 +1,4 @@
-# Plan 027 — Dynamic response schema and filters/columns per project
+# Plan 027 — Dynamic response schema and filters/columns per project (OBSOLETE — superseded by Plan 038)
 
 **Task**: [027-dynamic-response-schema-and-filters-per-project.md](../../.cursor/tasks/027-dynamic-response-schema-and-filters-per-project.md)
 **Jira**: AIPL-177

@@ -1,11 +1,10 @@
 """Project model."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Boolean, DateTime, Enum, ForeignKey, Index, String, Text, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
@@ -28,8 +27,6 @@ class Project(Base):
     parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("project.id"))
     crm: Mapped[CrmType | None] = mapped_column(Enum(CrmType, name="crm_type"))
     dialog_type: Mapped[DialogType | None] = mapped_column(Enum(DialogType, name="dialog_type"))
-    filters: Mapped[Any | None] = mapped_column(JSONB, nullable=True, default=None)
-    response_columns: Mapped[list[str] | None] = mapped_column(ARRAY(Text), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
