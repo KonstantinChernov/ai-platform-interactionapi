@@ -1052,6 +1052,46 @@ class TestMessageResponseMetaDataValidation:
             self._build_message(True)
 
 
+class TestMessageResponseMessageTimeMilliseconds:
+    """Tests that MessageResponse.message_time is serialized with millisecond precision."""
+
+    def _build_message(self, message_time: datetime) -> MessageResponse:
+        return MessageResponse(
+            id=1,
+            aiph_message_id=None,
+            message_time=message_time,
+            role=SpeakerRole.USER,
+            content="Hello",
+            meta_data=None,
+            feedback=None,
+            rating=None,
+        )
+
+    def test_message_time_includes_milliseconds_when_zero(self) -> None:
+        """message_time with zero microseconds still includes .000 in serialized output."""
+        msg = self._build_message(datetime(2024, 1, 1, 10, 0, 0, tzinfo=UTC))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-01-01T10:00:00.000+00:00"
+
+    def test_message_time_includes_milliseconds_when_nonzero(self) -> None:
+        """message_time with non-zero microseconds is truncated to milliseconds."""
+        msg = self._build_message(datetime(2024, 1, 1, 10, 0, 0, 123456, tzinfo=UTC))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-01-01T10:00:00.123+00:00"
+
+    def test_message_time_naive_datetime(self) -> None:
+        """message_time without timezone still includes milliseconds."""
+        msg = self._build_message(datetime(2024, 1, 1, 10, 0, 0))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-01-01T10:00:00.000"
+
+    def test_message_time_millisecond_precision(self) -> None:
+        """message_time preserves millisecond precision (3 decimal places)."""
+        msg = self._build_message(datetime(2024, 6, 15, 14, 30, 45, 500000, tzinfo=UTC))
+        data = msg.model_dump(mode="json")
+        assert data["message_time"] == "2024-06-15T14:30:45.500+00:00"
+
+
 @pytest.mark.asyncio
 async def test_list_interactions_response_includes_rating_feedback_and_flags(
     test_client: AsyncClient,
