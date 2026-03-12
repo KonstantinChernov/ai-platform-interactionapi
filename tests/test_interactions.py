@@ -4318,3 +4318,113 @@ class TestInteractionFilterParamsFullIsEmpty:
 
         with pytest.raises(ValidationError):
             InteractionFilterParamsFull.model_validate({"is_empty": "not_a_bool"})
+
+
+# ==================== tools_used Field Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_tools_used(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions response includes tools_used in items."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "items" in data
+        assert len(data["items"]) >= 1
+        assert "tools_used" in data["items"][0]
+        assert data["items"][0]["tools_used"] == []
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_tools_used(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes tools_used field."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "tools_used" in data
+        assert data["tools_used"] == []
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_tools_used_with_values(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that tools_used returns non-empty list when populated."""
+    mock_rasa_interaction_detail_response.tools_used = ["calculator", "search"]
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["tools_used"] == ["calculator", "search"]
+
+
+class TestToolsUsedSchemaValidation:
+    """Tests for tools_used field validation in interaction schemas."""
+
+    def _build_short(self, **overrides: Any) -> InteractionShortResponse:
+        defaults: dict[str, Any] = {
+            "id": uuid4(),
+            "type": EntityType.VOICE,
+            "source": SourceType.ROBOT,
+            "project_id": uuid4(),
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "duration_info": DurationInfo(phrase_count=0, duration_seconds=None),
+        }
+        defaults.update(overrides)
+        return InteractionShortResponse(**defaults)
+
+    def test_tools_used_defaults_to_empty_list(self) -> None:
+        """tools_used defaults to empty list when not provided."""
+        item = self._build_short()
+        assert item.tools_used == []
+
+    def test_tools_used_accepts_list_of_strings(self) -> None:
+        """tools_used accepts a list of strings."""
+        item = self._build_short(tools_used=["calculator", "search"])
+        assert item.tools_used == ["calculator", "search"]
+
+    def test_tools_used_accepts_empty_list(self) -> None:
+        """tools_used accepts an explicit empty list."""
+        item = self._build_short(tools_used=[])
+        assert item.tools_used == []
+
+    def test_tools_used_wrong_type_rejected(self) -> None:
+        """Non-list tools_used is rejected by Pydantic."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(tools_used="not_a_list")
+
+    def test_tools_used_list_of_non_strings_rejected(self) -> None:
+        """List of non-coercible items is rejected by Pydantic."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(tools_used=[{"key": "value"}])

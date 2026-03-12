@@ -4,8 +4,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text, func, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.infra.db.base import Base
@@ -65,6 +65,9 @@ class Interaction(Base):
     # Contact info
     phone_number: Mapped[str | None] = mapped_column(String(50))
     payload_name: Mapped[str | None] = mapped_column(String(255))
+
+    # Tools
+    tools_used: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("ARRAY[]::TEXT[]"))
 
     # Flags
     is_interrupted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
