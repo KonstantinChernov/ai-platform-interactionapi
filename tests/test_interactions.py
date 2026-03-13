@@ -13,8 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_db_session
 from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 from app.main import app
+from app.schemas.channel import ChannelResponse
 from app.schemas.interaction import (
-    ChannelShortResponse,
     DeltamMetaResponse,
     DurationInfo,
     GenesysMetaResponse,
@@ -116,7 +116,13 @@ def mock_rasa_interaction_detail_response() -> InteractionDetailResponse:
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
-        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        channel=ChannelResponse(
+            id=channel_id,
+            name="Test Channel",
+            project_id=project_id,
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
         deltam_meta=None,
         genesys_meta=None,
         rasa_meta=RasaMetaResponse(
@@ -178,7 +184,13 @@ def mock_rasa_interaction_with_deltam_meta() -> InteractionDetailResponse:
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
-        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        channel=ChannelResponse(
+            id=channel_id,
+            name="Test Channel",
+            project_id=project_id,
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
         deltam_meta=DeltamMetaResponse(
             id=1,
             loan_id="LOAN-123",
@@ -248,7 +260,13 @@ def mock_llm_interaction_detail_response() -> InteractionDetailResponse:
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
-        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        channel=ChannelResponse(
+            id=channel_id,
+            name="Test Channel",
+            project_id=project_id,
+            created_at=datetime(2024, 1, 1, 11, 0, 0),
+            updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        ),
         deltam_meta=None,
         genesys_meta=None,
         rasa_meta=None,
@@ -312,7 +330,13 @@ def mock_llm_interaction_with_genesys_meta() -> InteractionDetailResponse:
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
-        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        channel=ChannelResponse(
+            id=channel_id,
+            name="Test Channel",
+            project_id=project_id,
+            created_at=datetime(2024, 1, 1, 11, 0, 0),
+            updated_at=datetime(2024, 1, 1, 11, 0, 0),
+        ),
         deltam_meta=None,
         genesys_meta=GenesysMetaResponse(
             id=1,
@@ -2217,7 +2241,13 @@ async def test_get_interaction_response_deltam_meta_meta_data_null(
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
-        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        channel=ChannelResponse(
+            id=channel_id,
+            name="Test Channel",
+            project_id=project_id,
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
         deltam_meta=DeltamMetaResponse(
             id=1,
             loan_id="LOAN-456",
@@ -2576,7 +2606,13 @@ async def test_get_interaction_response_includes_figma_fields(
         messages=[],
         quality_controls=[],
         project=ProjectShortResponse(id=project_id, name="Test Project"),
-        channel=ChannelShortResponse(id=channel_id, name="Test Channel"),
+        channel=ChannelResponse(
+            id=channel_id,
+            name="Test Channel",
+            project_id=project_id,
+            created_at=datetime(2024, 1, 1, 10, 0, 0),
+            updated_at=datetime(2024, 1, 1, 10, 0, 0),
+        ),
         deltam_meta=None,
         genesys_meta=None,
         rasa_meta=None,
@@ -3698,6 +3734,9 @@ EXPECTED_FILTER_KEYS = {
     "script_score",
     "ai_score",
     "reviewer_id",
+    "channel_name",
+    "tools_used",
+    "feedback",
 }
 
 
@@ -4466,3 +4505,416 @@ class TestToolsUsedSchemaValidation:
 
         with pytest.raises(ValidationError):
             self._build_short(tools_used=[{"key": "value"}])
+
+
+# ==================== likes_count / dislikes_count / question Field Tests ====================
+
+
+class TestLikesDislikesQuestionSchemaValidation:
+    """Tests for likes_count, dislikes_count, question field validation in interaction schemas."""
+
+    def _build_short(self, **overrides: Any) -> InteractionShortResponse:
+        defaults: dict[str, Any] = {
+            "id": uuid4(),
+            "type": EntityType.VOICE,
+            "source": SourceType.ROBOT,
+            "project_id": uuid4(),
+            "created_at": datetime(2024, 1, 1, 10, 0, 0),
+            "duration_info": DurationInfo(phrase_count=0, duration_seconds=None),
+        }
+        defaults.update(overrides)
+        return InteractionShortResponse(**defaults)
+
+    def test_likes_count_defaults_to_zero(self) -> None:
+        """likes_count defaults to 0 when not provided."""
+        item = self._build_short()
+        assert item.likes_count == 0
+
+    def test_dislikes_count_defaults_to_zero(self) -> None:
+        """dislikes_count defaults to 0 when not provided."""
+        item = self._build_short()
+        assert item.dislikes_count == 0
+
+    def test_question_defaults_to_none(self) -> None:
+        """question defaults to None when not provided."""
+        item = self._build_short()
+        assert item.question is None
+
+    def test_likes_count_accepts_positive_value(self) -> None:
+        """likes_count accepts a positive integer."""
+        item = self._build_short(likes_count=5)
+        assert item.likes_count == 5
+
+    def test_dislikes_count_accepts_positive_value(self) -> None:
+        """dislikes_count accepts a positive integer."""
+        item = self._build_short(dislikes_count=3)
+        assert item.dislikes_count == 3
+
+    def test_question_accepts_string(self) -> None:
+        """question accepts a string value."""
+        item = self._build_short(question="What is AI?")
+        assert item.question == "What is AI?"
+
+    def test_likes_count_wrong_type_rejected(self) -> None:
+        """Non-integer likes_count is rejected by Pydantic."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(likes_count="not_int")
+
+    def test_dislikes_count_wrong_type_rejected(self) -> None:
+        """Non-integer dislikes_count is rejected by Pydantic."""
+        from pydantic import ValidationError
+
+        with pytest.raises(ValidationError):
+            self._build_short(dislikes_count="not_int")
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_includes_likes_dislikes_question(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list interactions response includes likes_count, dislikes_count, question."""
+    item = InteractionShortResponse(
+        id=uuid4(),
+        type=EntityType.VOICE,
+        source=SourceType.ROBOT,
+        project_id=uuid4(),
+        created_at=datetime(2024, 1, 1, 10, 0, 0),
+        duration_info=DurationInfo(phrase_count=0, duration_seconds=None),
+        likes_count=3,
+        dislikes_count=1,
+        question="Hello bot",
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[item],
+            total=1,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["items"][0]["likes_count"] == 3
+        assert data["items"][0]["dislikes_count"] == 1
+        assert data["items"][0]["question"] == "Hello bot"
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_response_defaults_for_likes_dislikes_question(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """Test that list interactions response defaults for likes_count, dislikes_count, question."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["items"][0]["likes_count"] == 0
+        assert data["items"][0]["dislikes_count"] == 0
+        assert data["items"][0]["question"] is None
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_includes_likes_dislikes_question(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that get interaction response includes likes_count, dislikes_count, question."""
+    mock_rasa_interaction_detail_response.likes_count = 5
+    mock_rasa_interaction_detail_response.dislikes_count = 2
+    mock_rasa_interaction_detail_response.question = "What is this?"
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["likes_count"] == 5
+        assert data["dislikes_count"] == 2
+        assert data["question"] == "What is this?"
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_defaults_for_likes_dislikes_question(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that detail defaults are 0/0/None when no ratings or user messages."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["likes_count"] == 0
+        assert data["dislikes_count"] == 0
+        assert data["question"] is None
+
+
+# ==================== Full ChannelResponse in Detail Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_detail_channel_is_full_channel_response(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that detail response channel includes all ChannelResponse fields."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        ch = data["channel"]
+        assert ch is not None
+        assert "id" in ch
+        assert "name" in ch
+        assert "project_id" in ch
+        assert "created_at" in ch
+        assert "updated_at" in ch
+        assert "is_active" in ch
+        assert "is_operator" in ch
+        assert "is_test" in ch
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_detail_channel_null_when_no_channel(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Test that detail response channel is null when interaction has no channel."""
+    mock_rasa_interaction_detail_response.channel = None
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["channel"] is None
+
+
+# ==================== Filter Options: channel_name, tools_used, feedback Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_options_include_channel_name(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filter options include channel_name with distinct values."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+            filter={"channel_name": ["Main Channel", "Test Channel"], "tools_used": [], "feedback": []},
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "channel_name" in data["filter"]
+        assert "Main Channel" in data["filter"]["channel_name"]
+        assert "Test Channel" in data["filter"]["channel_name"]
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_options_include_tools_used(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filter options include tools_used with distinct unnested values."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+            filter={"channel_name": [], "tools_used": ["calculator", "search", "api_call"], "feedback": []},
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "tools_used" in data["filter"]
+        assert set(data["filter"]["tools_used"]) == {"calculator", "search", "api_call"}
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_options_include_feedback(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filter options include feedback with distinct values from both sources."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+            filter={
+                "channel_name": [],
+                "tools_used": [],
+                "feedback": ["Unclear answer", "Helpful", "Wrong info"],
+            },
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "feedback" in data["filter"]
+        assert set(data["filter"]["feedback"]) == {"Unclear answer", "Helpful", "Wrong info"}
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_filter_options_empty_when_no_data(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that new filter options are empty lists when no relevant data exists."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+            filter={"channel_name": [], "tools_used": [], "feedback": []},
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert data["filter"]["channel_name"] == []
+        assert data["filter"]["tools_used"] == []
+        assert data["filter"]["feedback"] == []
+
+
+# ==================== Service-level Tests for _compute_message_stats ====================
+
+
+class TestComputeMessageStats:
+    """Tests for InteractionService._compute_message_stats."""
+
+    def _make_msg(
+        self,
+        role: str | None = None,
+        rating: str | None = None,
+        content: str | None = None,
+        message_time: datetime | None = None,
+    ) -> MagicMock:
+        m = MagicMock()
+        m.role = role
+        m.rating = rating
+        m.content = content
+        m.message_time = message_time or datetime(2024, 1, 1, 10, 0, 0)
+        return m
+
+    def test_empty_messages(self) -> None:
+        """No messages yields zeros and None question."""
+        from app.services.interaction import InteractionService
+
+        stats = InteractionService._compute_message_stats([])
+        assert stats["likes_count"] == 0
+        assert stats["dislikes_count"] == 0
+        assert stats["question"] is None
+
+    def test_likes_and_dislikes_counted(self) -> None:
+        """LIKE and DISLIKE ratings are counted correctly."""
+        from app.services.interaction import InteractionService
+
+        msgs = [
+            self._make_msg(rating="LIKE"),
+            self._make_msg(rating="DISLIKE"),
+            self._make_msg(rating="LIKE"),
+            self._make_msg(rating=None),
+        ]
+        stats = InteractionService._compute_message_stats(msgs)
+        assert stats["likes_count"] == 2
+        assert stats["dislikes_count"] == 1
+
+    def test_question_is_first_user_message(self) -> None:
+        """question is the content of the earliest USER message."""
+        from app.services.interaction import InteractionService
+
+        msgs = [
+            self._make_msg(role="BOT", content="Hi!", message_time=datetime(2024, 1, 1, 10, 0, 0)),
+            self._make_msg(role="USER", content="What is AI?", message_time=datetime(2024, 1, 1, 10, 0, 5)),
+            self._make_msg(role="USER", content="Tell me more", message_time=datetime(2024, 1, 1, 10, 1, 0)),
+        ]
+        stats = InteractionService._compute_message_stats(msgs)
+        assert stats["question"] == "What is AI?"
+
+    def test_question_none_when_no_user_messages(self) -> None:
+        """question is None when there are no USER messages."""
+        from app.services.interaction import InteractionService
+
+        msgs = [
+            self._make_msg(role="BOT", content="Hello"),
+        ]
+        stats = InteractionService._compute_message_stats(msgs)
+        assert stats["question"] is None
+
+    def test_only_dislikes(self) -> None:
+        """Only DISLIKE ratings: likes_count=0, dislikes_count>0."""
+        from app.services.interaction import InteractionService
+
+        msgs = [
+            self._make_msg(rating="DISLIKE"),
+            self._make_msg(rating="DISLIKE"),
+        ]
+        stats = InteractionService._compute_message_stats(msgs)
+        assert stats["likes_count"] == 0
+        assert stats["dislikes_count"] == 2
+
+    def test_question_with_null_content(self) -> None:
+        """question is None when the first USER message has null content."""
+        from app.services.interaction import InteractionService
+
+        msgs = [
+            self._make_msg(role="USER", content=None, message_time=datetime(2024, 1, 1, 10, 0, 0)),
+        ]
+        stats = InteractionService._compute_message_stats(msgs)
+        assert stats["question"] is None
