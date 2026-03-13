@@ -7,10 +7,10 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import CrmType, DialogType, LanguageType, SourceType
+from app.infra.db.models.enums import CrmType, DialogType, LanguageType, SourceType, SpeakerRole
 from app.infra.db.repositories.interaction import InteractionRepository
+from app.schemas.channel import ChannelResponse
 from app.schemas.interaction import (
-    ChannelShortResponse,
     DeltamMetaResponse,
     DurationInfo,
     GenesysMetaResponse,
@@ -118,8 +118,9 @@ class InteractionService:
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
         total = await self._repo.get_total_count(**filter_kwargs)
         filter_options = await self.get_filter_options(project_id)
+        stats = await self._repo.get_interaction_stats([i.id for i in interactions])
         return InteractionListResponse(
-            items=[self._to_short_response(i) for i in interactions],
+            items=[self._to_short_response(i, stats.get(i.id, {})) for i in interactions],
             total=total,
             offset=offset,
             limit=limit,
@@ -158,7 +159,9 @@ class InteractionService:
         )
         return score, qc.reviewer_id
 
-    def _to_short_response(self, interaction: "object") -> InteractionShortResponse:
+    def _to_short_response(
+        self, interaction: "object", stats: dict[str, Any] | None = None
+    ) -> InteractionShortResponse:
         """Convert Interaction ORM model to InteractionShortResponse."""
         from app.infra.db.models.interaction import Interaction
 
@@ -171,6 +174,7 @@ class InteractionService:
             duration_seconds=i.duration,
         )
         score, annotator_id = self._extract_score_and_annotator(i.quality_controls)
+        s = stats or {}
 
         return InteractionShortResponse(
             id=i.id,
@@ -199,7 +203,28 @@ class InteractionService:
             duration_info=duration_info,
             score=score,
             annotator_id=annotator_id,
+            tools_used=i.tools_used,
+            likes_count=s.get("likes_count", 0),
+            dislikes_count=s.get("dislikes_count", 0),
+            question=s.get("question"),
         )
+
+    @staticmethod
+    def _compute_message_stats(messages: "Sequence[Any]") -> dict[str, Any]:
+        """Compute likes_count, dislikes_count, and question from loaded messages."""
+        likes = 0
+        dislikes = 0
+        question: str | None = None
+        earliest_user_time = None
+        for m in messages:
+            if m.rating == "LIKE":
+                likes += 1
+            elif m.rating == "DISLIKE":
+                dislikes += 1
+            if m.role == SpeakerRole.USER and (earliest_user_time is None or m.message_time < earliest_user_time):
+                earliest_user_time = m.message_time
+                question = m.content
+        return {"likes_count": likes, "dislikes_count": dislikes, "question": question}
 
     def _to_detail_response(self, interaction: "object") -> InteractionDetailResponse:
         """Convert Interaction model to InteractionDetailResponse (metas based on project)."""
@@ -209,7 +234,6 @@ class InteractionService:
         if not isinstance(i, Interaction):
             raise TypeError("Expected Interaction model")
 
-        # CRM meta based on project.crm
         deltam_meta = None
         genesys_meta = None
         if i.project.crm == CrmType.DELTAM and i.deltam_meta:
@@ -217,7 +241,6 @@ class InteractionService:
         elif i.project.crm == CrmType.GENESYS and i.genesys_meta:
             genesys_meta = GenesysMetaResponse.model_validate(i.genesys_meta)
 
-        # Dialog meta based on project.dialog_type
         rasa_meta = None
         llm_meta = None
         if i.project.dialog_type == DialogType.RASA and i.rasa_meta:
@@ -230,6 +253,7 @@ class InteractionService:
             duration_seconds=i.duration,
         )
         score, annotator_id = self._extract_score_and_annotator(i.quality_controls)
+        msg_stats = self._compute_message_stats(i.messages)
 
         return InteractionDetailResponse(
             id=i.id,
@@ -275,10 +299,14 @@ class InteractionService:
             duration_info=duration_info,
             score=score,
             annotator_id=annotator_id,
+            tools_used=i.tools_used,
+            likes_count=msg_stats["likes_count"],
+            dislikes_count=msg_stats["dislikes_count"],
+            question=msg_stats["question"],
             messages=[MessageResponse.model_validate(m) for m in i.messages],
             quality_controls=[QualityControlResponse.model_validate(qc) for qc in i.quality_controls],
             project=self._to_project_short_response(i.project),
-            channel=ChannelShortResponse.model_validate(i.channel) if i.channel else None,
+            channel=ChannelResponse.model_validate(i.channel) if i.channel else None,
             deltam_meta=deltam_meta,
             genesys_meta=genesys_meta,
             rasa_meta=rasa_meta,

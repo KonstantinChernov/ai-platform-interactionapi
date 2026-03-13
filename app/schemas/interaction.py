@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_serializer, field_validator
 
 from app.infra.db.models.enums import EntityType, LanguageType, SourceType, SpeakerRole
+from app.schemas.channel import ChannelResponse
 from app.utils.case_convert import convert_keys_to_snake_case
 
 
@@ -116,6 +117,9 @@ class InteractionShortResponse(BaseModel):
     score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
     annotator_id: UUID | None = Field(default=None, description="Reviewer/annotator ID from quality control")
     tools_used: list[str] = Field(default_factory=list, description="List of tools used during the interaction")
+    likes_count: int = Field(default=0, description="Total count of LIKE ratings from messages")
+    dislikes_count: int = Field(default=0, description="Total count of DISLIKE ratings from messages")
+    question: str | None = Field(default=None, description="Content of the first USER message in the interaction")
 
     model_config = {"from_attributes": True}
 
@@ -353,11 +357,14 @@ class InteractionBaseDetailResponse(BaseModel):
     score: ScoreInfo | None = Field(default=None, description="Quality control scores (TTS/ASR/Script)")
     annotator_id: UUID | None = Field(default=None, description="Reviewer/annotator ID from quality control")
     tools_used: list[str] = Field(default_factory=list, description="List of tools used during the interaction")
+    likes_count: int = Field(default=0, description="Total count of LIKE ratings from messages")
+    dislikes_count: int = Field(default=0, description="Total count of DISLIKE ratings from messages")
+    question: str | None = Field(default=None, description="Content of the first USER message in the interaction")
 
     messages: list[MessageResponse] = Field(default_factory=list, description="Interaction messages")
     quality_controls: list[QualityControlResponse] = Field(default_factory=list, description="Quality control records")
     project: ProjectShortResponse = Field(..., description="Project data")
-    channel: ChannelShortResponse | None = Field(default=None, description="Channel data")
+    channel: ChannelResponse | None = Field(default=None, description="Full channel data")
     deltam_meta: DeltamMetaResponse | None = Field(default=None, description="DeltaM CRM metadata")
     genesys_meta: GenesysMetaResponse | None = Field(default=None, description="Genesys CRM metadata")
 
