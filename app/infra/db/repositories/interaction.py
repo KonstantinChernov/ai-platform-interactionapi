@@ -357,6 +357,7 @@ class InteractionRepository:
             ("aiph_scenario_path", interaction_model.aiph_scenario_path),
             ("hangup_reason", interaction_model.hangup_reason),
             ("channel_id", interaction_model.channel_id),
+            ("phone_number", interaction_model.phone_number),
         ]
 
         for key, column in multi_select_interaction_fields:

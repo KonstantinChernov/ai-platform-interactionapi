@@ -3689,6 +3689,7 @@ EXPECTED_FILTER_KEYS = {
     "aiph_scenario_path",
     "hangup_reason",
     "channel_id",
+    "phone_number",
     "start_date",
     "dialog_length",
     "duration",
@@ -3878,6 +3879,42 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         assert result["channel_id"] == [str(uid)]
         assert result["reviewer_id"] == [str(uid)]
 
+    @pytest.mark.asyncio
+    async def test_get_filter_options_phone_number_returns_distinct_values(self) -> None:
+        """phone_number filter returns distinct non-null phone numbers."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(
+            distinct_values={"phone_number": [("+79991234567",), ("+79997654321",)]}
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(uuid4())
+        assert "phone_number" in result
+        assert isinstance(result["phone_number"], list)
+        assert "+79991234567" in result["phone_number"]
+        assert "+79997654321" in result["phone_number"]
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_phone_number_empty_when_no_data(self) -> None:
+        """phone_number filter returns empty list when no interactions have phone numbers."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(uuid4())
+        assert "phone_number" in result
+        assert result["phone_number"] == []
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_phone_number_scoped_by_project(self) -> None:
+        """phone_number filter is scoped by project_id when provided."""
+        project_id = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(
+            distinct_values={"phone_number": [("+70001112233",)]}
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(project_id)
+        assert result["phone_number"] == ["+70001112233"]
+
     @staticmethod
     def _multi_execute_side_effect(
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
@@ -3886,7 +3923,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         """Build a side_effect callable that returns different results for distinct vs range queries.
 
         Since the repository executes many queries sequentially, we track call count
-        and return appropriate mock results. Multi-select fields (7) come first,
+        and return appropriate mock results. Multi-select fields (8) come first,
         then start_date range (1), then interaction ranges (2), then QC ranges (4),
         then reviewer_id distinct (1).
         """
@@ -3903,6 +3940,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             "aiph_scenario_path",
             "hangup_reason",
             "channel_id",
+            "phone_number",
         ]
         range_keys_order = [
             "start_date",
@@ -3922,12 +3960,12 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             call_count += 1
             mock_result = MagicMock()
 
-            if idx < 7:
+            if idx < 8:
                 key = multi_select_keys[idx]
                 mock_result.all.return_value = distinct_values.get(key, [])
                 return mock_result
-            elif idx < 14:
-                key = range_keys_order[idx - 7]
+            elif idx < 15:
+                key = range_keys_order[idx - 8]
                 min_val, max_val = range_values.get(key, (None, None))
                 mock_result.one.return_value = (min_val, max_val)
                 return mock_result
