@@ -5,13 +5,14 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType
+from app.infra.db.models.enums import DialogType, LanguageType, SourceType, SpeakerRole
 
 if TYPE_CHECKING:
+    from app.infra.db.models.channel import Channel
     from app.infra.db.models.interaction import Interaction
     from app.infra.db.models.llm_meta import LlmMeta
     from app.infra.db.models.message import Message
@@ -54,6 +55,12 @@ class InteractionRepository:
         from app.infra.db.models.quality_control import InteractionQualityControl
 
         return InteractionQualityControl
+
+    def _get_channel_model(self) -> type["Channel"]:
+        """Lazy import Channel model."""
+        from app.infra.db.models.channel import Channel
+
+        return Channel
 
     def _apply_common_filters(
         self,
@@ -187,6 +194,53 @@ class InteractionRepository:
         )
         result: Any = await self._session.execute(query)
         return cast("Interaction | None", result.unique().scalar_one_or_none())
+
+    async def get_interaction_stats(self, interaction_ids: list[UUID]) -> dict[UUID, dict[str, Any]]:
+        """Batch fetch likes_count, dislikes_count, and question for given interaction IDs.
+
+        Returns a mapping of interaction_id -> {likes_count, dislikes_count, question}.
+        """
+        if not interaction_ids:
+            return {}
+
+        message_model = self._get_message_model()
+
+        counts_query: Any = (
+            select(
+                message_model.interaction_id,
+                func.count().filter(message_model.rating == "LIKE").label("likes_count"),
+                func.count().filter(message_model.rating == "DISLIKE").label("dislikes_count"),
+            )
+            .where(message_model.interaction_id.in_(interaction_ids))
+            .group_by(message_model.interaction_id)
+        )
+        counts_result = await self._session.execute(counts_query)
+        counts_map: dict[UUID, dict[str, int]] = {
+            row.interaction_id: {"likes_count": row.likes_count, "dislikes_count": row.dislikes_count}
+            for row in counts_result
+        }
+
+        question_query: Any = (
+            select(message_model.interaction_id, message_model.content)
+            .where(
+                message_model.interaction_id.in_(interaction_ids),
+                message_model.role == SpeakerRole.USER,
+            )
+            .distinct(message_model.interaction_id)
+            .order_by(message_model.interaction_id, message_model.message_time.asc())
+        )
+        question_result = await self._session.execute(question_query)
+        question_map: dict[UUID, str | None] = {row.interaction_id: row.content for row in question_result}
+
+        result: dict[UUID, dict[str, Any]] = {}
+        for iid in interaction_ids:
+            counts = counts_map.get(iid, {"likes_count": 0, "dislikes_count": 0})
+            result[iid] = {
+                "likes_count": counts["likes_count"],
+                "dislikes_count": counts["dislikes_count"],
+                "question": question_map.get(iid),
+            }
+        return result
 
     async def get_list(
         self,
@@ -357,6 +411,7 @@ class InteractionRepository:
             ("aiph_scenario_path", interaction_model.aiph_scenario_path),
             ("hangup_reason", interaction_model.hangup_reason),
             ("channel_id", interaction_model.channel_id),
+            ("phone_number", interaction_model.phone_number),
         ]
 
         for key, column in multi_select_interaction_fields:
@@ -419,6 +474,40 @@ class InteractionRepository:
             reviewer_query = reviewer_query.where(interaction_model.project_id == project_id)
         rows = await self._session.execute(reviewer_query)
         result["reviewer_id"] = [str(v) for (v,) in rows.all()]
+
+        channel_model = self._get_channel_model()
+        channel_name_query: Any = (
+            select(func.distinct(channel_model.name))
+            .select_from(channel_model)
+            .join(interaction_model, channel_model.id == interaction_model.channel_id)
+            .where(channel_model.name.isnot(None))
+        )
+        if project_id is not None:
+            channel_name_query = channel_name_query.where(interaction_model.project_id == project_id)
+        rows = await self._session.execute(channel_name_query)
+        result["channel_name"] = [v for (v,) in rows.all()]
+
+        tools_used_query: Any = _project_filter(select(func.distinct(func.unnest(interaction_model.tools_used))))
+        rows = await self._session.execute(tools_used_query)
+        result["tools_used"] = [v for (v,) in rows.all() if v is not None]
+
+        message_model = self._get_message_model()
+        interaction_feedback_q: Any = select(interaction_model.feedback.label("feedback_value")).where(
+            interaction_model.feedback.isnot(None)
+        )
+        if project_id is not None:
+            interaction_feedback_q = interaction_feedback_q.where(interaction_model.project_id == project_id)
+        message_feedback_q: Any = (
+            select(message_model.feedback.label("feedback_value"))
+            .select_from(message_model)
+            .join(interaction_model, message_model.interaction_id == interaction_model.id)
+            .where(message_model.feedback.isnot(None))
+        )
+        if project_id is not None:
+            message_feedback_q = message_feedback_q.where(interaction_model.project_id == project_id)
+        feedback_union = union(interaction_feedback_q, message_feedback_q)
+        rows = await self._session.execute(feedback_union)
+        result["feedback"] = [v for (v,) in rows.all()]
 
         return result
 
