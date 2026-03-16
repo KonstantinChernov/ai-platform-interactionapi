@@ -924,3 +924,154 @@ class TestExportDialogsFilterParams:
 
         with pytest.raises(ValidationError):
             ExportDialogsFilterParams(phone_number="x" * 51)
+
+    def test_new_filter_fields_default_to_none(self) -> None:
+        from app.schemas.export import ExportDialogsFilterParams
+
+        params = ExportDialogsFilterParams()
+        assert params.channel_name is None
+        assert params.tools_used is None
+        assert params.feedback is None
+
+    def test_new_filter_fields_accept_valid_values(self) -> None:
+        from app.schemas.export import ExportDialogsFilterParams
+
+        params = ExportDialogsFilterParams(
+            channel_name=["support", "sales"],
+            tools_used=["rag_tool"],
+            feedback=["positive"],
+        )
+        assert params.channel_name == ["support", "sales"]
+        assert params.tools_used == ["rag_tool"]
+        assert params.feedback == ["positive"]
+
+
+# ==================== New Filter API Endpoint Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_forwards_channel_name_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that export endpoint forwards channel_name filter to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?channel_name=support&channel_name=sales")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["channel_name"] == ["support", "sales"]
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_forwards_tools_used_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that export endpoint forwards tools_used filter to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?tools_used=rag_tool&tools_used=search")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["tools_used"] == ["rag_tool", "search"]
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_forwards_feedback_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that export endpoint forwards feedback filter to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?feedback=positive&feedback=negative")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["feedback"] == ["positive", "negative"]
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_new_filters_default_to_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that new filters default to None when not provided."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["channel_name"] is None
+        assert kw["tools_used"] is None
+        assert kw["feedback"] is None
+
+
+@pytest.mark.asyncio
+async def test_export_service_forwards_new_filters_to_repo() -> None:
+    """Test that ExportService forwards the new filter params to repository."""
+    from app.services.export import ExportService
+
+    mock_session = AsyncMock(spec=AsyncSession)
+    service = ExportService(mock_session)
+
+    mock_repo = AsyncMock()
+    mock_repo.get_for_export.return_value = []
+    service._repo = mock_repo
+
+    await service.export_dialogs_xlsx(
+        channel_name=["support"],
+        tools_used=["rag_tool"],
+        feedback=["positive"],
+    )
+
+    call_kwargs = mock_repo.get_for_export.call_args.kwargs
+    assert call_kwargs["channel_name"] == ["support"]
+    assert call_kwargs["tools_used"] == ["rag_tool"]
+    assert call_kwargs["feedback"] == ["positive"]
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_all_filters_including_new_ones(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that ALL filter params including new ones are forwarded to service."""
+    project_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get(
+            "/interactions/export/dialogs"
+            f"?project_id={project_id}"
+            "&status=completed"
+            "&channel_name=support"
+            "&tools_used=rag_tool"
+            "&feedback=positive"
+        )
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["project_id"] == project_id
+        assert kw["status"] == "completed"
+        assert kw["channel_name"] == ["support"]
+        assert kw["tools_used"] == ["rag_tool"]
+        assert kw["feedback"] == ["positive"]
