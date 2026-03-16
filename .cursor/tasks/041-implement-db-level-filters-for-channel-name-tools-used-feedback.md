@@ -10,7 +10,9 @@ All filtering must happen at the SQL query level — no post-fetch Python filter
 
 2. Scope
 - Add `channel_name`, `tools_used`, and `feedback` query parameters to `GET /interactions`.
-- Propagate the new parameters through router → service → repository.
+- Add the same three query parameters to `GET /interactions/export/dialogs` so the export
+  endpoint applies identical filters as the list endpoint.
+- Propagate the new parameters through router → service → repository for both endpoints.
 - Implement the SQL-level filtering in `InteractionRepository._apply_common_filters`.
 - Update the `InteractionFilterParamsFull` schema.
 - Update the OpenAPI spec description / annotations where applicable.
@@ -58,9 +60,11 @@ All filtering must happen at the SQL query level — no post-fetch Python filter
 |------|--------|
 | `app/schemas/interaction.py` | Add `channel_name: list[str] \| None`, `tools_used: list[str] \| None`, `feedback: list[str] \| None` to `InteractionFilterParamsFull`. |
 | `app/api/interactions.py` | Add three new `Query()` parameters; pass them to the service. |
+| `app/api/export.py` | Add the same three new `Query()` parameters; pass them to `ExportService.export_dialogs_xlsx`. |
 | `app/services/interaction.py` | Accept and forward the new filter params to repository methods (`get_list`, `get_total_count`, `get_for_export`). |
+| `app/services/export.py` | Accept and forward the new filter params to `InteractionRepository.get_for_export`. |
 | `app/infra/db/repositories/interaction.py` | Add the three filter params to `_apply_common_filters`, `get_list`, `get_total_count`, and `get_for_export`. Implement SQL clauses. |
-| `tests/` | Add/update unit and integration tests. |
+| `tests/` | Add/update unit and integration tests (including export endpoint). |
 
 6. Implementation Notes
 
@@ -140,6 +144,7 @@ feedback: list[str] | None = Query(
 - [ ] `mypy .` passes
 - [ ] `pytest` passes, including all new tests
 - [ ] OpenAPI docs show the three new query parameters on `GET /interactions`
+- [ ] OpenAPI docs show the three new query parameters on `GET /interactions/export/dialogs`
 - [ ] Manual testing confirms filtering works at the DB level (check SQL logs or query plans)
 
 9. Risks / Rollback
