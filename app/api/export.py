@@ -57,6 +57,18 @@ async def export_dialogs(
     ),
     is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
     is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
+    channel_name: list[str] | None = Query(
+        default=None,
+        description="Filter by channel name (multi-select, exact match against channel.name)",
+    ),
+    tools_used: list[str] | None = Query(
+        default=None,
+        description="Filter by tools used (multi-select, interactions using ANY of the specified tools)",
+    ),
+    feedback: list[str] | None = Query(
+        default=None,
+        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+    ),
     message_content_search: str | None = Query(
         default=None, description="Search interactions by message content (case-insensitive partial match)"
     ),
@@ -104,6 +116,9 @@ async def export_dialogs(
         dialog_length_max=dialog_length_max,
         is_rag=is_rag,
         is_transfered_to_operator=is_transfered_to_operator,
+        channel_name=channel_name,
+        tools_used=tools_used,
+        feedback=feedback,
         message_content_search=message_content_search,
         aiph_scenario_path=aiph_scenario_path,
         hangup_reason=hangup_reason,

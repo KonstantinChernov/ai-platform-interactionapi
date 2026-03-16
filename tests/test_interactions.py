@@ -1829,6 +1829,134 @@ async def test_list_interactions_message_content_search_combined_with_other_filt
         assert call_kwargs["message_content_search"] == "hello"
 
 
+# ==================== API: channel_name, tools_used, feedback Filter Tests (Task 041) ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_forwards_channel_name_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that channel_name filter is forwarded to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?channel_name=support&channel_name=sales")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["channel_name"] == ["support", "sales"]
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_forwards_tools_used_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that tools_used filter is forwarded to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?tools_used=rag_tool&tools_used=search")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["tools_used"] == ["rag_tool", "search"]
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_forwards_feedback_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that feedback filter is forwarded to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?feedback=positive&feedback=negative")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["feedback"] == ["positive", "negative"]
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_new_filters_default_to_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that new filters default to None when not provided."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["channel_name"] is None
+        assert call_kwargs["tools_used"] is None
+        assert call_kwargs["feedback"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_new_filters_combined_with_existing(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that new filters work together with existing filters."""
+    project_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(
+            f"/interactions?project_id={project_id}&status=completed"
+            "&channel_name=support&tools_used=rag_tool&feedback=positive"
+        )
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["project_id"] == project_id
+        assert call_kwargs["status"] == "completed"
+        assert call_kwargs["channel_name"] == ["support"]
+        assert call_kwargs["tools_used"] == ["rag_tool"]
+        assert call_kwargs["feedback"] == ["positive"]
+
+
 # ==================== Repository & Service: message_content_search Query Tests (Task 021) ====================
 
 
@@ -4918,3 +5046,399 @@ class TestComputeMessageStats:
         ]
         stats = InteractionService._compute_message_stats(msgs)
         assert stats["question"] is None
+
+
+class TestInteractionRepositoryChannelNameFilter:
+    """Tests that InteractionRepository builds correct SQL for channel_name filter."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_channel_name_builds_exists_subquery(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(channel_name=["support"])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "channel" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_channel_name_uses_in_clause(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(channel_name=["support", "sales"])
+
+        sql = self._extract_sql(mock_session)
+        assert "'support'" in sql
+        assert "'sales'" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_channel_name_no_channel_subquery(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(channel_name=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" not in sql.upper() or "channel" not in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_channel_name_builds_exists(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(channel_name=["support"])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "channel" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_single_channel_name(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(channel_name=["bot_channel"])
+
+        sql = self._extract_sql(mock_session)
+        assert "'bot_channel'" in sql
+
+
+class TestInteractionRepositoryToolsUsedFilter:
+    """Tests that InteractionRepository builds correct SQL for tools_used filter."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_tools_used_builds_overlap(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(tools_used=["rag_tool"])
+
+        sql = self._extract_sql(mock_session)
+        assert "&&" in sql or "OVERLAP" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_multiple_tools_used(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(tools_used=["rag_tool", "search_tool"])
+
+        sql = self._extract_sql(mock_session)
+        assert "rag_tool" in sql
+        assert "search_tool" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_tools_used_no_overlap(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(tools_used=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "&&" not in sql
+        assert "OVERLAP" not in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_tools_used_builds_overlap(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(tools_used=["rag_tool"])
+
+        sql = self._extract_sql(mock_session)
+        assert "&&" in sql or "OVERLAP" in sql.upper()
+
+
+class TestInteractionRepositoryFeedbackFilter:
+    """Tests that InteractionRepository builds correct SQL for feedback filter."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_feedback_builds_or_with_exists(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(feedback=["positive"])
+
+        sql = self._extract_sql(mock_session)
+        sql_upper = sql.upper()
+        assert "EXISTS" in sql_upper
+        assert "OR" in sql_upper
+        assert "message" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_feedback_checks_interaction_feedback(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(feedback=["positive"])
+
+        sql = self._extract_sql(mock_session)
+        assert "interaction.feedback" in sql.lower() or "interaction.feedback in" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_feedback_checks_message_feedback(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(feedback=["negative"])
+
+        sql = self._extract_sql(mock_session)
+        assert "message" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_multiple_feedback_values(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(feedback=["positive", "negative"])
+
+        sql = self._extract_sql(mock_session)
+        assert "'positive'" in sql
+        assert "'negative'" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_feedback_no_or_exists(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(feedback=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "OR" not in sql.upper() or "message.feedback" not in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_feedback_builds_or_with_exists(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(feedback=["positive"])
+
+        sql = self._extract_sql(mock_session)
+        sql_upper = sql.upper()
+        assert "EXISTS" in sql_upper
+        assert "OR" in sql_upper
+
+
+class TestInteractionRepositoryCombinedNewFilters:
+    """Tests combining the new filters with each other and existing filters."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_channel_name_and_tools_used_combined(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(channel_name=["support"], tools_used=["rag_tool"])
+
+        sql = self._extract_sql(mock_session)
+        assert "channel" in sql.lower()
+        assert "&&" in sql or "OVERLAP" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_all_three_new_filters_combined(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(
+            channel_name=["support"],
+            tools_used=["rag_tool"],
+            feedback=["positive"],
+        )
+
+        sql = self._extract_sql(mock_session)
+        assert "channel" in sql.lower()
+        assert "&&" in sql or "OVERLAP" in sql.upper()
+        assert "OR" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_new_filters_with_existing_status_filter(self) -> None:
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(
+            status="completed",
+            channel_name=["support"],
+            tools_used=["rag_tool"],
+        )
+
+        sql = self._extract_sql(mock_session)
+        assert "'completed'" in sql
+        assert "channel" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_with_channel_name(self) -> None:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_unique = MagicMock()
+        mock_unique.scalars.return_value.all.return_value = []
+        mock_result.unique.return_value = mock_unique
+        mock_session.execute.return_value = mock_result
+
+        repo = self._make_repo(mock_session)
+        await repo.get_for_export(channel_name=["support"])
+
+        sql = self._extract_sql(mock_session)
+        assert "channel" in sql.lower()
+        assert "EXISTS" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_with_tools_used(self) -> None:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_unique = MagicMock()
+        mock_unique.scalars.return_value.all.return_value = []
+        mock_result.unique.return_value = mock_unique
+        mock_session.execute.return_value = mock_result
+
+        repo = self._make_repo(mock_session)
+        await repo.get_for_export(tools_used=["rag_tool"])
+
+        sql = self._extract_sql(mock_session)
+        assert "&&" in sql or "OVERLAP" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_with_feedback(self) -> None:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_unique = MagicMock()
+        mock_unique.scalars.return_value.all.return_value = []
+        mock_result.unique.return_value = mock_unique
+        mock_session.execute.return_value = mock_result
+
+        repo = self._make_repo(mock_session)
+        await repo.get_for_export(feedback=["positive"])
+
+        sql = self._extract_sql(mock_session)
+        assert "EXISTS" in sql.upper()
+        assert "OR" in sql.upper()
+
+
+class TestInteractionFilterParamsFullNewFields:
+    """Tests for the new fields in InteractionFilterParamsFull schema."""
+
+    def test_defaults_to_none(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull()
+        assert params.channel_name is None
+        assert params.tools_used is None
+        assert params.feedback is None
+
+    def test_accepts_valid_channel_name(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(channel_name=["support", "sales"])
+        assert params.channel_name == ["support", "sales"]
+
+    def test_accepts_valid_tools_used(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(tools_used=["rag_tool", "search"])
+        assert params.tools_used == ["rag_tool", "search"]
+
+    def test_accepts_valid_feedback(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(feedback=["positive", "negative"])
+        assert params.feedback == ["positive", "negative"]
+
+    def test_accepts_empty_lists(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(channel_name=[], tools_used=[], feedback=[])
+        assert params.channel_name == []
+        assert params.tools_used == []
+        assert params.feedback == []
+
+    def test_single_value_lists(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(
+            channel_name=["ch1"],
+            tools_used=["tool1"],
+            feedback=["fb1"],
+        )
+        assert params.channel_name == ["ch1"]
+        assert params.tools_used == ["tool1"]
+        assert params.feedback == ["fb1"]

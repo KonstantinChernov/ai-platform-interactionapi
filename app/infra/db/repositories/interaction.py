@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import exists, func, select, union
+from sqlalchemy import exists, func, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -85,6 +85,9 @@ class InteractionRepository:
         dialog_length_max: int | None = None,
         is_rag: bool | None = None,
         is_transfered_to_operator: bool | None = None,
+        channel_name: list[str] | None = None,
+        tools_used: list[str] | None = None,
+        feedback: list[str] | None = None,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -132,6 +135,30 @@ class InteractionRepository:
             query = query.where(model.aiph_scenario_path == aiph_scenario_path)
         if hangup_reason is not None:
             query = query.where(model.hangup_reason == hangup_reason)
+
+        if channel_name is not None:
+            channel_model = self._get_channel_model()
+            query = query.where(
+                exists().where(
+                    channel_model.id == model.channel_id,
+                    channel_model.name.in_(channel_name),
+                )
+            )
+
+        if tools_used is not None:
+            query = query.where(model.tools_used.overlap(tools_used))
+
+        if feedback is not None:
+            message_model = self._get_message_model()
+            query = query.where(
+                or_(
+                    model.feedback.in_(feedback),
+                    exists().where(
+                        message_model.interaction_id == model.id,
+                        message_model.feedback.in_(feedback),
+                    ),
+                )
+            )
 
         if message_content_search is not None:
             message_model = self._get_message_model()
@@ -263,6 +290,9 @@ class InteractionRepository:
         dialog_length_max: int | None = None,
         is_rag: bool | None = None,
         is_transfered_to_operator: bool | None = None,
+        channel_name: list[str] | None = None,
+        tools_used: list[str] | None = None,
+        feedback: list[str] | None = None,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -303,6 +333,9 @@ class InteractionRepository:
             dialog_length_max=dialog_length_max,
             is_rag=is_rag,
             is_transfered_to_operator=is_transfered_to_operator,
+            channel_name=channel_name,
+            tools_used=tools_used,
+            feedback=feedback,
             message_content_search=message_content_search,
             aiph_scenario_path=aiph_scenario_path,
             hangup_reason=hangup_reason,
@@ -336,6 +369,9 @@ class InteractionRepository:
         dialog_length_max: int | None = None,
         is_rag: bool | None = None,
         is_transfered_to_operator: bool | None = None,
+        channel_name: list[str] | None = None,
+        tools_used: list[str] | None = None,
+        feedback: list[str] | None = None,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -371,6 +407,9 @@ class InteractionRepository:
             dialog_length_max=dialog_length_max,
             is_rag=is_rag,
             is_transfered_to_operator=is_transfered_to_operator,
+            channel_name=channel_name,
+            tools_used=tools_used,
+            feedback=feedback,
             message_content_search=message_content_search,
             aiph_scenario_path=aiph_scenario_path,
             hangup_reason=hangup_reason,
@@ -530,6 +569,9 @@ class InteractionRepository:
         dialog_length_max: int | None = None,
         is_rag: bool | None = None,
         is_transfered_to_operator: bool | None = None,
+        channel_name: list[str] | None = None,
+        tools_used: list[str] | None = None,
+        feedback: list[str] | None = None,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -573,6 +615,9 @@ class InteractionRepository:
             dialog_length_max=dialog_length_max,
             is_rag=is_rag,
             is_transfered_to_operator=is_transfered_to_operator,
+            channel_name=channel_name,
+            tools_used=tools_used,
+            feedback=feedback,
             message_content_search=message_content_search,
             aiph_scenario_path=aiph_scenario_path,
             hangup_reason=hangup_reason,

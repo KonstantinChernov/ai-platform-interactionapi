@@ -66,6 +66,18 @@ class InteractionFilterParamsFull(InteractionFilterParams):
         default=False,
         description="When false (default), exclude empty dialogs. When true, return all including empty ones.",
     )
+    channel_name: list[str] | None = Field(
+        default=None,
+        description="Filter by channel name (multi-select, exact match against channel.name)",
+    )
+    tools_used: list[str] | None = Field(
+        default=None,
+        description="Filter by tools used (multi-select, interactions using ANY of the specified tools)",
+    )
+    feedback: list[str] | None = Field(
+        default=None,
+        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+    )
     message_content_search: str | None = Field(
         default=None,
         description="Search interactions by message content (case-insensitive partial match)",
