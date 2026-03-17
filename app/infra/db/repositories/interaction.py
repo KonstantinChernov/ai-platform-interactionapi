@@ -433,8 +433,9 @@ class InteractionRepository:
     async def get_filter_options(self, **filter_kwargs: Any) -> dict[str, Any]:
         """Compute filter-option values for all accepted endpoint filters.
 
-        All active filters cascade into option values via a shared filtered
-        subquery produced by ``_apply_common_filters``.
+        Filters are applied directly to each query via ``_apply_common_filters``
+        (with project join) instead of a materialized ID subquery.  This avoids
+        PostgreSQL temp-file spills on large unfiltered data sets.
 
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
@@ -446,14 +447,12 @@ class InteractionRepository:
         qc_model = self._get_quality_control_model()
         result: dict[str, Any] = {}
 
-        base = select(interaction_model.id).join(project_model, interaction_model.project_id == project_model.id)
-        base = self._apply_common_filters(base, interaction_model, project_model, **filter_kwargs)
-        filtered_ids = base.subquery()
+        def _filtered(q: Any, *, has_project_join: bool = False) -> Any:
+            if not has_project_join:
+                q = q.join(project_model, interaction_model.project_id == project_model.id)
+            return self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
 
-        def _in_filtered(q: Any) -> Any:
-            return q.where(interaction_model.id.in_(select(filtered_ids.c.id)))
-
-        merged_query: Any = _in_filtered(
+        merged_query: Any = _filtered(
             select(
                 func.array_agg(func.distinct(interaction_model.status)).filter(interaction_model.status.isnot(None)),
                 func.array_agg(func.distinct(interaction_model.source)).filter(interaction_model.source.isnot(None)),
@@ -530,23 +529,20 @@ class InteractionRepository:
             "to": float(duration_max) if isinstance(duration_max, Decimal) else duration_max,
         }
 
-        # phone_number: separate query to avoid high-cardinality array_agg bloat
-        phone_query: Any = select(func.distinct(interaction_model.phone_number)).where(
-            interaction_model.id.in_(select(filtered_ids.c.id)),
-            interaction_model.phone_number.isnot(None),
+        phone_query: Any = _filtered(
+            select(func.distinct(interaction_model.phone_number)).where(
+                interaction_model.phone_number.isnot(None),
+            )
         )
         rows = await self._session.execute(phone_query)
         result["phone_number"] = [v for (v,) in rows.all()]
 
-        # dialog_type from project (requires join)
-        dialog_type_query: Any = (
+        dialog_type_query: Any = _filtered(
             select(func.distinct(project_model.dialog_type))
             .select_from(interaction_model)
             .join(project_model, interaction_model.project_id == project_model.id)
-            .where(
-                interaction_model.id.in_(select(filtered_ids.c.id)),
-                project_model.dialog_type.isnot(None),
-            )
+            .where(project_model.dialog_type.isnot(None)),
+            has_project_join=True,
         )
         rows = await self._session.execute(dialog_type_query)
         result["dialog_type"] = [v.value if hasattr(v, "value") else v for (v,) in rows.all()]
@@ -558,11 +554,10 @@ class InteractionRepository:
             ("ai_score", qc_model.ai_score),
         ]
         for key, column in qc_range_fields:
-            qc_query: Any = (
+            qc_query: Any = _filtered(
                 select(func.min(column), func.max(column))
                 .select_from(qc_model)
                 .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-                .where(interaction_model.id.in_(select(filtered_ids.c.id)))
             )
             row = await self._session.execute(qc_query)
             min_val, max_val = row.one()
@@ -571,50 +566,40 @@ class InteractionRepository:
                 "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
             }
 
-        reviewer_query: Any = (
+        reviewer_query: Any = _filtered(
             select(func.distinct(qc_model.reviewer_id))
             .select_from(qc_model)
             .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-            .where(
-                interaction_model.id.in_(select(filtered_ids.c.id)),
-                qc_model.reviewer_id.isnot(None),
-            )
+            .where(qc_model.reviewer_id.isnot(None))
         )
         rows = await self._session.execute(reviewer_query)
         result["reviewer_id"] = [str(v) for (v,) in rows.all()]
 
         channel_model = self._get_channel_model()
-        channel_name_query: Any = (
+        channel_name_query: Any = _filtered(
             select(func.distinct(channel_model.name))
             .select_from(channel_model)
             .join(interaction_model, channel_model.id == interaction_model.channel_id)
-            .where(
-                interaction_model.id.in_(select(filtered_ids.c.id)),
-                channel_model.name.isnot(None),
-            )
+            .where(channel_model.name.isnot(None))
         )
         rows = await self._session.execute(channel_name_query)
         result["channel_name"] = [v for (v,) in rows.all()]
 
-        tools_used_query: Any = select(func.distinct(func.unnest(interaction_model.tools_used))).where(
-            interaction_model.id.in_(select(filtered_ids.c.id))
-        )
+        tools_used_query: Any = _filtered(select(func.distinct(func.unnest(interaction_model.tools_used))))
         rows = await self._session.execute(tools_used_query)
         result["tools_used"] = [v for (v,) in rows.all() if v is not None]
 
         message_model = self._get_message_model()
-        interaction_feedback_q: Any = select(interaction_model.feedback.label("feedback_value")).where(
-            interaction_model.id.in_(select(filtered_ids.c.id)),
-            interaction_model.feedback.isnot(None),
+        interaction_feedback_q: Any = _filtered(
+            select(interaction_model.feedback.label("feedback_value")).where(
+                interaction_model.feedback.isnot(None),
+            )
         )
-        message_feedback_q: Any = (
+        message_feedback_q: Any = _filtered(
             select(message_model.feedback.label("feedback_value"))
             .select_from(message_model)
             .join(interaction_model, message_model.interaction_id == interaction_model.id)
-            .where(
-                interaction_model.id.in_(select(filtered_ids.c.id)),
-                message_model.feedback.isnot(None),
-            )
+            .where(message_model.feedback.isnot(None))
         )
         feedback_union = union(interaction_feedback_q, message_feedback_q)
         rows = await self._session.execute(feedback_union)
