@@ -4049,7 +4049,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
 
     @pytest.mark.asyncio
     async def test_get_filter_options_phone_number_excluded(self) -> None:
-        """phone_number is excluded from filter options (high-cardinality PII)."""
+        """phone_number is excluded from filter options (high-cardinality)."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
@@ -4057,17 +4057,17 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         assert "phone_number" not in result
 
     @pytest.mark.asyncio
-    async def test_get_filter_options_merged_query_reduces_execute_calls(self) -> None:
-        """Merged aggregation uses 6 execute calls (main + dialog_type + qc_merged + channel_name + tools_used + feedback)."""
+    async def test_get_filter_options_execute_call_count(self) -> None:
+        """Per-column DISTINCT pattern uses 14 execute calls (8 distinct + 1 ranges + dialog_type + qc + channel_name + tools_used + feedback)."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
         await repo.get_filter_options(project_id=uuid4())
-        assert mock_session.execute.call_count == 6
+        assert mock_session.execute.call_count == 14
 
     @pytest.mark.asyncio
-    async def test_get_filter_options_merged_query_with_all_data(self) -> None:
-        """Merged query returns correct results when all fields have data."""
+    async def test_get_filter_options_with_all_data(self) -> None:
+        """Per-column queries return correct results when all fields have data."""
         uid = uuid4()
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect(
@@ -4115,15 +4115,17 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
         range_values: dict[str, tuple[Any, Any]] | None = None,
     ) -> Any:
-        """Build a side_effect callable matching the merged-query call pattern.
+        """Build a side_effect callable matching the per-column call pattern.
 
-        Call 0: merged aggregation — single row with 14 columns
-          (7 arrays for multi-select + type + 6 min/max scalars).
-        Call 1: dialog_type distinct.
-        Call 2: QC merged query — 9 columns (4 score min/max pairs + reviewer_ids array).
-        Call 3: channel_name distinct.
-        Call 4: tools_used distinct.
-        Call 5: feedback union.
+        Calls 0-7: individual SELECT DISTINCT for each multi-select column
+          (status, source, result_call, language, aiph_scenario_path,
+           hangup_reason, channel_id, type).
+        Call 8:  ranges aggregate (6 min/max scalars).
+        Call 9:  dialog_type distinct.
+        Call 10: QC merged query — 9 columns (4 score min/max pairs + reviewer_ids array).
+        Call 11: channel_name distinct.
+        Call 12: tools_used distinct.
+        Call 13: feedback union.
         """
         if distinct_values is None:
             distinct_values = {}
@@ -4149,21 +4151,20 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             call_count += 1
             mock_result = MagicMock()
 
-            if idx == 0:
-                arrays: list[list[Any] | None] = []
-                for key in multi_select_keys:
-                    raw = distinct_values.get(key, [])
-                    arrays.append([v for (v,) in raw] if raw else None)
+            if idx < len(multi_select_keys):
+                key = multi_select_keys[idx]
+                mock_result.all.return_value = distinct_values.get(key, [])
+                return mock_result
+            elif idx == len(multi_select_keys):
                 start_min, start_max = range_values.get("start_date", (None, None))
                 dl_min, dl_max = range_values.get("dialog_length", (None, None))
                 dur_min, dur_max = range_values.get("duration", (None, None))
-                row = tuple(arrays) + (start_min, start_max, dl_min, dl_max, dur_min, dur_max)
-                mock_result.one.return_value = row
+                mock_result.one.return_value = (start_min, start_max, dl_min, dl_max, dur_min, dur_max)
                 return mock_result
-            elif idx == 1:
+            elif idx == len(multi_select_keys) + 1:
                 mock_result.all.return_value = distinct_values.get("dialog_type", [])
                 return mock_result
-            elif idx == 2:
+            elif idx == len(multi_select_keys) + 2:
                 tts_min, tts_max = range_values.get("tts_score", (None, None))
                 asr_min, asr_max = range_values.get("asr_score", (None, None))
                 script_min, script_max = range_values.get("script_score", (None, None))
@@ -4182,13 +4183,13 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
                     reviewer_ids,
                 )
                 return mock_result
-            elif idx == 3:
+            elif idx == len(multi_select_keys) + 3:
                 mock_result.all.return_value = distinct_values.get("channel_name", [])
                 return mock_result
-            elif idx == 4:
+            elif idx == len(multi_select_keys) + 4:
                 mock_result.all.return_value = distinct_values.get("tools_used", [])
                 return mock_result
-            elif idx == 5:
+            elif idx == len(multi_select_keys) + 5:
                 mock_result.all.return_value = distinct_values.get("feedback", [])
                 return mock_result
             else:
