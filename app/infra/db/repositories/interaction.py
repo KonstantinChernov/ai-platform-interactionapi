@@ -9,7 +9,7 @@ from sqlalchemy import exists, func, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -68,6 +68,7 @@ class InteractionRepository:
         model: type["Interaction"],
         project_model: type["Project"],
         *,
+        type: EntityType | None = None,
         dialog_type: DialogType | None = None,
         project_id: UUID | None = None,
         channel_id: UUID | None = None,
@@ -103,6 +104,8 @@ class InteractionRepository:
             query = query.where(model.is_empty == False)  # noqa: E712
             query = query.where(model.dialog_length != 0)
 
+        if type is not None:
+            query = query.where(model.type == type)
         if dialog_type is not None:
             query = query.where(project_model.dialog_type == dialog_type)
         if project_id is not None:
@@ -271,6 +274,7 @@ class InteractionRepository:
 
     async def get_list(
         self,
+        type: EntityType | None = None,
         dialog_type: DialogType | None = None,
         offset: int = 0,
         limit: int = 20,
@@ -316,6 +320,7 @@ class InteractionRepository:
             query,
             model,
             project_model,
+            type=type,
             dialog_type=dialog_type,
             project_id=project_id,
             channel_id=channel_id,
@@ -352,6 +357,7 @@ class InteractionRepository:
 
     async def get_total_count(
         self,
+        type: EntityType | None = None,
         dialog_type: DialogType | None = None,
         project_id: UUID | None = None,
         channel_id: UUID | None = None,
@@ -390,6 +396,7 @@ class InteractionRepository:
             query,
             model,
             project_model,
+            type=type,
             dialog_type=dialog_type,
             project_id=project_id,
             channel_id=channel_id,
@@ -423,29 +430,30 @@ class InteractionRepository:
         result: Any = await self._session.execute(query)
         return int(result.scalar_one())
 
-    async def get_filter_options(
-        self,
-        project_id: UUID | None,
-    ) -> dict[str, Any]:
-        """Compute hardcoded filter-option values for all accepted endpoint filters.
+    async def get_filter_options(self, **filter_kwargs: Any) -> dict[str, Any]:
+        """Compute filter-option values for all accepted endpoint filters.
+
+        All active filters cascade into option values via a shared filtered
+        subquery produced by ``_apply_common_filters``.
 
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
-        Results are scoped by *project_id* when non-null.
-
-        The 8 multi-select columns and 3 range pairs on the interaction table
-        are fetched in a single aggregation query to avoid 11 sequential scans.
+        ``phone_number`` is fetched separately to avoid bloating the merged
+        aggregation with high-cardinality ``array_agg``.
         """
         interaction_model = self._get_model()
+        project_model = self._get_project_model()
         qc_model = self._get_quality_control_model()
         result: dict[str, Any] = {}
 
-        def _project_filter(q: Any) -> Any:
-            if project_id is not None:
-                return q.where(interaction_model.project_id == project_id)
-            return q
+        base = select(interaction_model.id).join(project_model, interaction_model.project_id == project_model.id)
+        base = self._apply_common_filters(base, interaction_model, project_model, **filter_kwargs)
+        filtered_ids = base.subquery()
 
-        merged_query: Any = _project_filter(
+        def _in_filtered(q: Any) -> Any:
+            return q.where(interaction_model.id.in_(select(filtered_ids.c.id)))
+
+        merged_query: Any = _in_filtered(
             select(
                 func.array_agg(func.distinct(interaction_model.status)).filter(interaction_model.status.isnot(None)),
                 func.array_agg(func.distinct(interaction_model.source)).filter(interaction_model.source.isnot(None)),
@@ -464,9 +472,7 @@ class InteractionRepository:
                 func.array_agg(func.distinct(interaction_model.channel_id)).filter(
                     interaction_model.channel_id.isnot(None)
                 ),
-                func.array_agg(func.distinct(interaction_model.phone_number)).filter(
-                    interaction_model.phone_number.isnot(None)
-                ),
+                func.array_agg(func.distinct(interaction_model.type)).filter(interaction_model.type.isnot(None)),
                 func.min(interaction_model.start_time),
                 func.max(interaction_model.start_time),
                 func.min(interaction_model.dialog_length),
@@ -484,7 +490,7 @@ class InteractionRepository:
             scenario_paths,
             hangup_reasons,
             channel_ids,
-            phone_numbers,
+            types,
             start_time_min,
             start_time_max,
             dialog_length_min,
@@ -505,7 +511,7 @@ class InteractionRepository:
         result["aiph_scenario_path"] = _coerce_list(scenario_paths)
         result["hangup_reason"] = _coerce_list(hangup_reasons)
         result["channel_id"] = _coerce_list(channel_ids)
-        result["phone_number"] = _coerce_list(phone_numbers)
+        result["type"] = _coerce_list(types)
 
         result["start_date"] = {
             "from": start_time_min.strftime("%Y-%m-%d")
@@ -524,6 +530,27 @@ class InteractionRepository:
             "to": float(duration_max) if isinstance(duration_max, Decimal) else duration_max,
         }
 
+        # phone_number: separate query to avoid high-cardinality array_agg bloat
+        phone_query: Any = select(func.distinct(interaction_model.phone_number)).where(
+            interaction_model.id.in_(select(filtered_ids.c.id)),
+            interaction_model.phone_number.isnot(None),
+        )
+        rows = await self._session.execute(phone_query)
+        result["phone_number"] = [v for (v,) in rows.all()]
+
+        # dialog_type from project (requires join)
+        dialog_type_query: Any = (
+            select(func.distinct(project_model.dialog_type))
+            .select_from(interaction_model)
+            .join(project_model, interaction_model.project_id == project_model.id)
+            .where(
+                interaction_model.id.in_(select(filtered_ids.c.id)),
+                project_model.dialog_type.isnot(None),
+            )
+        )
+        rows = await self._session.execute(dialog_type_query)
+        result["dialog_type"] = [v.value if hasattr(v, "value") else v for (v,) in rows.all()]
+
         qc_range_fields: list[tuple[str, Any]] = [
             ("tts_score", qc_model.tts_score),
             ("asr_score", qc_model.asr_score),
@@ -535,9 +562,8 @@ class InteractionRepository:
                 select(func.min(column), func.max(column))
                 .select_from(qc_model)
                 .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+                .where(interaction_model.id.in_(select(filtered_ids.c.id)))
             )
-            if project_id is not None:
-                qc_query = qc_query.where(interaction_model.project_id == project_id)
             row = await self._session.execute(qc_query)
             min_val, max_val = row.one()
             result[key] = {
@@ -549,10 +575,11 @@ class InteractionRepository:
             select(func.distinct(qc_model.reviewer_id))
             .select_from(qc_model)
             .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-            .where(qc_model.reviewer_id.isnot(None))
+            .where(
+                interaction_model.id.in_(select(filtered_ids.c.id)),
+                qc_model.reviewer_id.isnot(None),
+            )
         )
-        if project_id is not None:
-            reviewer_query = reviewer_query.where(interaction_model.project_id == project_id)
         rows = await self._session.execute(reviewer_query)
         result["reviewer_id"] = [str(v) for (v,) in rows.all()]
 
@@ -561,31 +588,34 @@ class InteractionRepository:
             select(func.distinct(channel_model.name))
             .select_from(channel_model)
             .join(interaction_model, channel_model.id == interaction_model.channel_id)
-            .where(channel_model.name.isnot(None))
+            .where(
+                interaction_model.id.in_(select(filtered_ids.c.id)),
+                channel_model.name.isnot(None),
+            )
         )
-        if project_id is not None:
-            channel_name_query = channel_name_query.where(interaction_model.project_id == project_id)
         rows = await self._session.execute(channel_name_query)
         result["channel_name"] = [v for (v,) in rows.all()]
 
-        tools_used_query: Any = _project_filter(select(func.distinct(func.unnest(interaction_model.tools_used))))
+        tools_used_query: Any = select(func.distinct(func.unnest(interaction_model.tools_used))).where(
+            interaction_model.id.in_(select(filtered_ids.c.id))
+        )
         rows = await self._session.execute(tools_used_query)
         result["tools_used"] = [v for (v,) in rows.all() if v is not None]
 
         message_model = self._get_message_model()
         interaction_feedback_q: Any = select(interaction_model.feedback.label("feedback_value")).where(
-            interaction_model.feedback.isnot(None)
+            interaction_model.id.in_(select(filtered_ids.c.id)),
+            interaction_model.feedback.isnot(None),
         )
-        if project_id is not None:
-            interaction_feedback_q = interaction_feedback_q.where(interaction_model.project_id == project_id)
         message_feedback_q: Any = (
             select(message_model.feedback.label("feedback_value"))
             .select_from(message_model)
             .join(interaction_model, message_model.interaction_id == interaction_model.id)
-            .where(message_model.feedback.isnot(None))
+            .where(
+                interaction_model.id.in_(select(filtered_ids.c.id)),
+                message_model.feedback.isnot(None),
+            )
         )
-        if project_id is not None:
-            message_feedback_q = message_feedback_q.where(interaction_model.project_id == project_id)
         feedback_union = union(interaction_feedback_q, message_feedback_q)
         rows = await self._session.execute(feedback_union)
         result["feedback"] = [v for (v,) in rows.all()]
@@ -594,6 +624,7 @@ class InteractionRepository:
 
     async def get_for_export(
         self,
+        type: EntityType | None = None,
         dialog_type: DialogType | None = None,
         project_id: UUID | None = None,
         channel_id: UUID | None = None,
@@ -640,6 +671,7 @@ class InteractionRepository:
             query,
             model,
             project_model,
+            type=type,
             dialog_type=dialog_type,
             project_id=project_id,
             channel_id=channel_id,
