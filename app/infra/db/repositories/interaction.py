@@ -439,8 +439,7 @@ class InteractionRepository:
 
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
-        ``phone_number`` is fetched separately to avoid bloating the merged
-        aggregation with high-cardinality ``array_agg``.
+        ``phone_number`` is excluded from filter options (high-cardinality PII).
         """
         interaction_model = self._get_model()
         project_model = self._get_project_model()
@@ -528,14 +527,6 @@ class InteractionRepository:
             "from": float(duration_min) if isinstance(duration_min, Decimal) else duration_min,
             "to": float(duration_max) if isinstance(duration_max, Decimal) else duration_max,
         }
-
-        phone_query: Any = _filtered(
-            select(func.distinct(interaction_model.phone_number)).where(
-                interaction_model.phone_number.isnot(None),
-            )
-        )
-        rows = await self._session.execute(phone_query)
-        result["phone_number"] = [v for (v,) in rows.all()]
 
         dialog_type_query: Any = _filtered(
             select(func.distinct(project_model.dialog_type))
