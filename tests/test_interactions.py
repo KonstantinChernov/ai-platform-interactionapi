@@ -3853,7 +3853,6 @@ EXPECTED_FILTER_KEYS = {
     "aiph_scenario_path",
     "hangup_reason",
     "channel_id",
-    "phone_number",
     "start_date",
     "dialog_length",
     "duration",
@@ -4049,49 +4048,22 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         assert result["reviewer_id"] == [str(uid)]
 
     @pytest.mark.asyncio
-    async def test_get_filter_options_phone_number_returns_distinct_values(self) -> None:
-        """phone_number filter returns distinct non-null phone numbers."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect(
-            distinct_values={"phone_number": [("+79991234567",), ("+79997654321",)]}
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert "phone_number" in result
-        assert isinstance(result["phone_number"], list)
-        assert "+79991234567" in result["phone_number"]
-        assert "+79997654321" in result["phone_number"]
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_phone_number_empty_when_no_data(self) -> None:
-        """phone_number filter returns empty list when no interactions have phone numbers."""
+    async def test_get_filter_options_phone_number_excluded(self) -> None:
+        """phone_number is excluded from filter options (high-cardinality PII)."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
         result = await repo.get_filter_options(project_id=uuid4())
-        assert "phone_number" in result
-        assert result["phone_number"] == []
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_phone_number_scoped_by_project(self) -> None:
-        """phone_number filter is scoped by project_id when provided."""
-        project_id = uuid4()
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect(
-            distinct_values={"phone_number": [("+70001112233",)]}
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=project_id)
-        assert result["phone_number"] == ["+70001112233"]
+        assert "phone_number" not in result
 
     @pytest.mark.asyncio
     async def test_get_filter_options_merged_query_reduces_execute_calls(self) -> None:
-        """Merged aggregation with separate phone_number and dialog_type uses 11 execute calls."""
+        """Merged aggregation without phone_number uses 10 execute calls."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
         await repo.get_filter_options(project_id=uuid4())
-        assert mock_session.execute.call_count == 11
+        assert mock_session.execute.call_count == 10
 
     @pytest.mark.asyncio
     async def test_get_filter_options_merged_query_with_all_data(self) -> None:
@@ -4107,7 +4079,6 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
                 "aiph_scenario_path": [("/path/a",)],
                 "hangup_reason": [("User",)],
                 "channel_id": [(uid,)],
-                "phone_number": [("+71112223344",)],
                 "reviewer_id": [(uid,)],
                 "channel_name": [("Support",)],
                 "tools_used": [("rag_tool",)],
@@ -4129,7 +4100,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         assert result["status"] == ["completed", "failed"]
         assert result["source"] == ["ROBOT"]
         assert result["channel_id"] == [str(uid)]
-        assert result["phone_number"] == ["+71112223344"]
+        assert "phone_number" not in result
         assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
         assert result["dialog_length"] == {"from": 3, "to": 50}
         assert result["duration"] == {"from": 10, "to": 600}
@@ -4148,14 +4119,12 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
 
         Call 0: merged aggregation — single row with 14 columns
           (7 arrays for multi-select + type + 6 min/max scalars).
-          phone_number is excluded from merged (separate query).
-        Call 1: phone_number distinct.
-        Call 2: dialog_type distinct.
-        Calls 3-6: QC score ranges (tts, asr, script, ai).
-        Call 7: reviewer_id distinct.
-        Call 8: channel_name distinct.
-        Call 9: tools_used distinct.
-        Call 10: feedback union.
+        Call 1: dialog_type distinct.
+        Calls 2-5: QC score ranges (tts, asr, script, ai).
+        Call 6: reviewer_id distinct.
+        Call 7: channel_name distinct.
+        Call 8: tools_used distinct.
+        Call 9: feedback union.
         """
         if distinct_values is None:
             distinct_values = {}
@@ -4194,26 +4163,23 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
                 mock_result.one.return_value = row
                 return mock_result
             elif idx == 1:
-                mock_result.all.return_value = distinct_values.get("phone_number", [])
-                return mock_result
-            elif idx == 2:
                 mock_result.all.return_value = distinct_values.get("dialog_type", [])
                 return mock_result
-            elif 3 <= idx <= 6:
-                key = qc_range_keys[idx - 3]
+            elif 2 <= idx <= 5:
+                key = qc_range_keys[idx - 2]
                 min_val, max_val = range_values.get(key, (None, None))
                 mock_result.one.return_value = (min_val, max_val)
                 return mock_result
-            elif idx == 7:
+            elif idx == 6:
                 mock_result.all.return_value = distinct_values.get("reviewer_id", [])
                 return mock_result
-            elif idx == 8:
+            elif idx == 7:
                 mock_result.all.return_value = distinct_values.get("channel_name", [])
                 return mock_result
-            elif idx == 9:
+            elif idx == 8:
                 mock_result.all.return_value = distinct_values.get("tools_used", [])
                 return mock_result
-            elif idx == 10:
+            elif idx == 9:
                 mock_result.all.return_value = distinct_values.get("feedback", [])
                 return mock_result
             else:
