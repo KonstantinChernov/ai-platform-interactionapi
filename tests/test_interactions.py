@@ -4058,12 +4058,12 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
 
     @pytest.mark.asyncio
     async def test_get_filter_options_merged_query_reduces_execute_calls(self) -> None:
-        """Merged aggregation without phone_number uses 10 execute calls."""
+        """Merged aggregation uses 6 execute calls (main + dialog_type + qc_merged + channel_name + tools_used + feedback)."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
         await repo.get_filter_options(project_id=uuid4())
-        assert mock_session.execute.call_count == 10
+        assert mock_session.execute.call_count == 6
 
     @pytest.mark.asyncio
     async def test_get_filter_options_merged_query_with_all_data(self) -> None:
@@ -4120,11 +4120,10 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         Call 0: merged aggregation — single row with 14 columns
           (7 arrays for multi-select + type + 6 min/max scalars).
         Call 1: dialog_type distinct.
-        Calls 2-5: QC score ranges (tts, asr, script, ai).
-        Call 6: reviewer_id distinct.
-        Call 7: channel_name distinct.
-        Call 8: tools_used distinct.
-        Call 9: feedback union.
+        Call 2: QC merged query — 9 columns (4 score min/max pairs + reviewer_ids array).
+        Call 3: channel_name distinct.
+        Call 4: tools_used distinct.
+        Call 5: feedback union.
         """
         if distinct_values is None:
             distinct_values = {}
@@ -4141,7 +4140,6 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             "channel_id",
             "type",
         ]
-        qc_range_keys = ["tts_score", "asr_score", "script_score", "ai_score"]
 
         call_count = 0
 
@@ -4165,21 +4163,32 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             elif idx == 1:
                 mock_result.all.return_value = distinct_values.get("dialog_type", [])
                 return mock_result
-            elif 2 <= idx <= 5:
-                key = qc_range_keys[idx - 2]
-                min_val, max_val = range_values.get(key, (None, None))
-                mock_result.one.return_value = (min_val, max_val)
+            elif idx == 2:
+                tts_min, tts_max = range_values.get("tts_score", (None, None))
+                asr_min, asr_max = range_values.get("asr_score", (None, None))
+                script_min, script_max = range_values.get("script_score", (None, None))
+                ai_min, ai_max = range_values.get("ai_score", (None, None))
+                raw_reviewers = distinct_values.get("reviewer_id", [])
+                reviewer_ids = [v for (v,) in raw_reviewers] if raw_reviewers else None
+                mock_result.one.return_value = (
+                    tts_min,
+                    tts_max,
+                    asr_min,
+                    asr_max,
+                    script_min,
+                    script_max,
+                    ai_min,
+                    ai_max,
+                    reviewer_ids,
+                )
                 return mock_result
-            elif idx == 6:
-                mock_result.all.return_value = distinct_values.get("reviewer_id", [])
-                return mock_result
-            elif idx == 7:
+            elif idx == 3:
                 mock_result.all.return_value = distinct_values.get("channel_name", [])
                 return mock_result
-            elif idx == 8:
+            elif idx == 4:
                 mock_result.all.return_value = distinct_values.get("tools_used", [])
                 return mock_result
-            elif idx == 9:
+            elif idx == 5:
                 mock_result.all.return_value = distinct_values.get("feedback", [])
                 return mock_result
             else:
