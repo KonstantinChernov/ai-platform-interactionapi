@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import DbSession
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.services.export import ExportService
 
@@ -35,6 +35,7 @@ router = APIRouter(prefix="/interactions/export", tags=["Export"])
 async def export_dialogs(
     db: DbSession,
     project_id: UUID | None = Query(default=None, description="Filter by project ID"),
+    type: EntityType | None = Query(default=None, description="Filter by entity type (VOICE/CHAT)"),
     dialog_type: DialogType | None = Query(default=None, description="Filter by dialog type (RASA/LLM)"),
     channel_id: UUID | None = Query(default=None, description="Filter by channel ID"),
     start_date: datetime | None = Query(default=None, description="Filter by start_time >= start_date"),
@@ -99,6 +100,7 @@ async def export_dialogs(
     """Export dialog data to XLSX."""
     service = ExportService(db)
     xlsx_bytes = await service.export_dialogs_xlsx(
+        type=type,
         dialog_type=dialog_type,
         project_id=project_id,
         channel_id=channel_id,

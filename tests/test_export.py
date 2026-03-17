@@ -14,7 +14,7 @@ from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db_session
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 from app.main import app
 from app.services.export import (
     XLSX_COLUMNS,
@@ -1075,3 +1075,96 @@ async def test_export_dialogs_all_filters_including_new_ones(
         assert kw["channel_name"] == ["support"]
         assert kw["tools_used"] == ["rag_tool"]
         assert kw["feedback"] == ["positive"]
+
+
+# ==================== Task 043: type filter on export ====================
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_forwards_type_voice_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that type=VOICE filter is forwarded to export service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?type=VOICE")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["type"] == EntityType.VOICE
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_forwards_type_chat_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that type=CHAT filter is forwarded to export service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?type=CHAT")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["type"] == EntityType.CHAT
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_type_defaults_to_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that type defaults to None when not provided on export endpoint."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["type"] is None
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_invalid_type_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that invalid type enum value returns 400 on export endpoint."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?type=INVALID")
+
+        assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_type_combined_with_project_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that type filter combined with project_id is forwarded to export service."""
+    project_id = uuid4()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/export/dialogs?project_id={project_id}&type=VOICE")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["project_id"] == project_id
+        assert kw["type"] == EntityType.VOICE
