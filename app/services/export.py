@@ -10,7 +10,7 @@ from uuid import UUID
 from openpyxl import Workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 from app.infra.db.repositories.interaction import InteractionRepository
 
 logger = logging.getLogger(__name__)
@@ -187,6 +187,7 @@ class ExportService:
 
     async def export_dialogs_xlsx(
         self,
+        type: EntityType | None = None,
         dialog_type: DialogType | None = None,
         project_id: UUID | None = None,
         channel_id: UUID | None = None,
@@ -219,6 +220,7 @@ class ExportService:
     ) -> bytes:
         """Fetch interactions with messages/QC and generate XLSX bytes."""
         interactions = await self._repo.get_for_export(
+            type=type,
             dialog_type=dialog_type,
             project_id=project_id,
             channel_id=channel_id,
