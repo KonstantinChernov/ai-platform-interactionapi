@@ -430,17 +430,30 @@ class InteractionRepository:
         result: Any = await self._session.execute(query)
         return int(result.scalar_one())
 
+    async def _skip_scan_distinct(self, col: Any, filter_fn: Any) -> list[Any]:
+        """Recursive CTE skip-scan for efficient DISTINCT on indexed columns.
+
+        With a partial index on ``col WHERE is_empty = false AND dialog_length != 0``,
+        each ``min()`` call is a single index lookup. For N distinct values this
+        performs N+1 lookups instead of a full sequential scan.
+        """
+        anchor: Any = filter_fn(select(func.min(col).label("val")).where(col.isnot(None)))
+        cte: Any = anchor.cte(name="skip", recursive=True)
+        next_val: Any = filter_fn(select(func.min(col)).where(col.isnot(None)).where(col > cte.c.val)).scalar_subquery()
+        recursive: Any = select(next_val.label("val")).where(cte.c.val.isnot(None))
+        full_cte: Any = cte.union_all(recursive)
+        rows: Any = await self._session.execute(select(full_cte.c.val).where(full_cte.c.val.isnot(None)))
+        return [row[0] for row in rows.all()]
+
     async def get_filter_options(self, **filter_kwargs: Any) -> dict[str, Any]:
         """Compute filter-option values for all accepted endpoint filters.
 
-        Filters are applied directly to each query via ``_apply_common_filters``.
-        The project JOIN is only added when ``dialog_type`` is actually filtered,
-        avoiding unnecessary hash-joins that cause PostgreSQL temp-file spills.
-
-        Each multi-select column is queried individually with ``SELECT DISTINCT``
-        rather than a single ``array_agg(distinct(...))`` over all columns at once.
-        This prevents PostgreSQL from creating temp files that exceed disk capacity
-        on large tables.
+        Performance optimisations (task 046):
+        - **type**, **source**, **language** are hardcoded from Python enums
+          (no DB query — these are fixed-cardinality enum columns).
+        - Remaining multi-select columns use a recursive CTE skip-scan backed
+          by partial indexes, replacing full ``SELECT DISTINCT`` seq-scans.
+        - Range queries benefit from partial indexes for instant min/max.
 
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
@@ -463,20 +476,26 @@ class InteractionRepository:
                 return []
             return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
 
-        distinct_columns: list[tuple[str, Any]] = [
+        result["type"] = [e.value for e in EntityType]
+        result["source"] = [e.value for e in SourceType]
+        result["language"] = [e.value for e in LanguageType]
+
+        skip_scan_columns: list[tuple[str, Any]] = [
             ("status", interaction_model.status),
-            ("source", interaction_model.source),
             ("result_call", interaction_model.result_call),
-            ("language", interaction_model.language),
             ("aiph_scenario_path", interaction_model.aiph_scenario_path),
             ("hangup_reason", interaction_model.hangup_reason),
-            ("channel_id", interaction_model.channel_id),
-            ("type", interaction_model.type),
         ]
-        for key, col in distinct_columns:
-            q: Any = _filtered(select(col).where(col.isnot(None)).distinct())
-            rows = await self._session.execute(q)
-            result[key] = _coerce_list([v for (v,) in rows.all()])
+        for key, col in skip_scan_columns:
+            values = await self._skip_scan_distinct(col, _filtered)
+            result[key] = _coerce_list(values)
+
+        # channel_id is UUID — min(uuid) is unsupported; use DISTINCT with partial index
+        q: Any = _filtered(
+            select(interaction_model.channel_id).where(interaction_model.channel_id.isnot(None)).distinct()
+        )
+        rows = await self._session.execute(q)
+        result["channel_id"] = _coerce_list([v for (v,) in rows.all()])
 
         ranges_query: Any = _filtered(
             select(

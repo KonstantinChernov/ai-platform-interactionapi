@@ -4058,24 +4058,54 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
 
     @pytest.mark.asyncio
     async def test_get_filter_options_execute_call_count(self) -> None:
-        """Per-column DISTINCT pattern uses 14 execute calls (8 distinct + 1 ranges + dialog_type + qc + channel_name + tools_used + feedback)."""
+        """Skip-scan pattern uses 11 execute calls (5 skip-scan + 1 ranges + dialog_type + qc + channel_name + tools_used + feedback). type/source/language are hardcoded."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
         await repo.get_filter_options(project_id=uuid4())
-        assert mock_session.execute.call_count == 14
+        assert mock_session.execute.call_count == 11
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_enum_hardcoded_values(self) -> None:
+        """type/source/language are hardcoded from Python enums without DB queries."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(project_id=uuid4())
+        assert result["type"] == ["VOICE", "CHAT"]
+        assert result["source"] == ["ROBOT", "OPERATOR"]
+        assert result["language"] == ["RU", "UZ"]
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_skip_scan_returns_distinct_values(self) -> None:
+        """Skip-scan CTE returns the same distinct values as SELECT DISTINCT would."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(
+            distinct_values={
+                "status": [("active",), ("completed",), ("failed",)],
+                "result_call": [("ok",), ("error",)],
+                "aiph_scenario_path": [("/a",)],
+                "hangup_reason": [],
+                "channel_id": [],
+            }
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(project_id=uuid4())
+        assert result["status"] == ["active", "completed", "failed"]
+        assert result["result_call"] == ["ok", "error"]
+        assert result["aiph_scenario_path"] == ["/a"]
+        assert result["hangup_reason"] == []
+        assert result["channel_id"] == []
 
     @pytest.mark.asyncio
     async def test_get_filter_options_with_all_data(self) -> None:
-        """Per-column queries return correct results when all fields have data."""
+        """Skip-scan + hardcoded enums return correct results when all fields have data."""
         uid = uuid4()
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect(
             distinct_values={
                 "status": [("completed",), ("failed",)],
-                "source": [("ROBOT",)],
                 "result_call": [("success",)],
-                "language": [("RU",)],
                 "aiph_scenario_path": [("/path/a",)],
                 "hangup_reason": [("User",)],
                 "channel_id": [(uid,)],
@@ -4098,7 +4128,9 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         result = await repo.get_filter_options(project_id=uuid4())
 
         assert result["status"] == ["completed", "failed"]
-        assert result["source"] == ["ROBOT"]
+        assert result["type"] == ["VOICE", "CHAT"]
+        assert result["source"] == ["ROBOT", "OPERATOR"]
+        assert result["language"] == ["RU", "UZ"]
         assert result["channel_id"] == [str(uid)]
         assert "phone_number" not in result
         assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
@@ -4117,30 +4149,28 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
     ) -> Any:
         """Build a side_effect callable matching the per-column call pattern.
 
-        Calls 0-7: individual SELECT DISTINCT for each multi-select column
-          (status, source, result_call, language, aiph_scenario_path,
-           hangup_reason, channel_id, type).
-        Call 8:  ranges aggregate (6 min/max scalars).
-        Call 9:  dialog_type distinct.
-        Call 10: QC merged query — 9 columns (4 score min/max pairs + reviewer_ids array).
-        Call 11: channel_name distinct.
-        Call 12: tools_used distinct.
-        Call 13: feedback union.
+        type/source/language are hardcoded from Python enums (no DB call).
+
+        Calls 0-3: skip-scan CTE for status, result_call, aiph_scenario_path,
+          hangup_reason.
+        Call 4:  channel_id DISTINCT (UUID — min(uuid) unsupported).
+        Call 5:  ranges aggregate (6 min/max scalars).
+        Call 6:  dialog_type distinct.
+        Call 7:  QC merged query — 9 columns (4 score min/max pairs + reviewer_ids array).
+        Call 8:  channel_name distinct.
+        Call 9:  tools_used distinct.
+        Call 10: feedback union.
         """
         if distinct_values is None:
             distinct_values = {}
         if range_values is None:
             range_values = {}
 
-        multi_select_keys = [
+        skip_scan_keys = [
             "status",
-            "source",
             "result_call",
-            "language",
             "aiph_scenario_path",
             "hangup_reason",
-            "channel_id",
-            "type",
         ]
 
         call_count = 0
@@ -4151,20 +4181,23 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             call_count += 1
             mock_result = MagicMock()
 
-            if idx < len(multi_select_keys):
-                key = multi_select_keys[idx]
+            if idx < len(skip_scan_keys):
+                key = skip_scan_keys[idx]
                 mock_result.all.return_value = distinct_values.get(key, [])
                 return mock_result
-            elif idx == len(multi_select_keys):
+            elif idx == len(skip_scan_keys):
+                mock_result.all.return_value = distinct_values.get("channel_id", [])
+                return mock_result
+            elif idx == len(skip_scan_keys) + 1:
                 start_min, start_max = range_values.get("start_date", (None, None))
                 dl_min, dl_max = range_values.get("dialog_length", (None, None))
                 dur_min, dur_max = range_values.get("duration", (None, None))
                 mock_result.one.return_value = (start_min, start_max, dl_min, dl_max, dur_min, dur_max)
                 return mock_result
-            elif idx == len(multi_select_keys) + 1:
+            elif idx == len(skip_scan_keys) + 2:
                 mock_result.all.return_value = distinct_values.get("dialog_type", [])
                 return mock_result
-            elif idx == len(multi_select_keys) + 2:
+            elif idx == len(skip_scan_keys) + 3:
                 tts_min, tts_max = range_values.get("tts_score", (None, None))
                 asr_min, asr_max = range_values.get("asr_score", (None, None))
                 script_min, script_max = range_values.get("script_score", (None, None))
@@ -4183,13 +4216,13 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
                     reviewer_ids,
                 )
                 return mock_result
-            elif idx == len(multi_select_keys) + 3:
+            elif idx == len(skip_scan_keys) + 4:
                 mock_result.all.return_value = distinct_values.get("channel_name", [])
                 return mock_result
-            elif idx == len(multi_select_keys) + 4:
+            elif idx == len(skip_scan_keys) + 5:
                 mock_result.all.return_value = distinct_values.get("tools_used", [])
                 return mock_result
-            elif idx == len(multi_select_keys) + 5:
+            elif idx == len(skip_scan_keys) + 6:
                 mock_result.all.return_value = distinct_values.get("feedback", [])
                 return mock_result
             else:
@@ -5702,15 +5735,15 @@ class TestFilterOptionsIncludesTypeAndDialogType:
         assert "LLM" in result["dialog_type"]
 
     @pytest.mark.asyncio
-    async def test_filter_options_type_empty_when_no_data(self) -> None:
-        """type filter options return empty list when no data."""
+    async def test_filter_options_type_always_hardcoded(self) -> None:
+        """type filter options always return hardcoded enum values regardless of data."""
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = (
             TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
         )
         repo = self._make_repo(mock_session)
         result = await repo.get_filter_options(project_id=uuid4())
-        assert result["type"] == []
+        assert result["type"] == ["VOICE", "CHAT"]
 
     @pytest.mark.asyncio
     async def test_filter_options_dialog_type_empty_when_no_data(self) -> None:

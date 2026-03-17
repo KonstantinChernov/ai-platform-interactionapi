@@ -141,4 +141,45 @@ class Interaction(Base):
         Index("ix_interaction_aiph_scenario_path", "aiph_scenario_path"),
         Index("ix_interaction_dialog_length", "dialog_length"),
         Index("ix_interaction_result_call", "result_call"),
+        # Partial indexes for filter-options skip-scan (task 046)
+        Index(
+            "ix_interaction_status_active",
+            "status",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_result_call_active",
+            "result_call",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_scenario_active",
+            "aiph_scenario_path",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_hangup_active",
+            "hangup_reason",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_channel_id_active",
+            "channel_id",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_start_time_active",
+            "start_time",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_duration_active",
+            "duration",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_dialog_len_active",
+            "dialog_length",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
     )
