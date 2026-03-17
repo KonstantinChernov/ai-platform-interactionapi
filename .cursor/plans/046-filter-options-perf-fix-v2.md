@@ -1,33 +1,37 @@
-# 046 — Fix filter options DiskFullError (v2)
+# 046 — Fix filter options DiskFullError (v3 — split queries)
 
 ## Problem
 
-Task 044 replaced the `IN (subquery)` pattern with direct filter application,
-but the `DiskFullError` persists because:
+Previous attempts (v1: conditional JOIN, v2: merge queries) still fail with
+`DiskFullError` because the single merged query uses 8 `array_agg(distinct(...))`
+aggregations over millions of rows. PostgreSQL must sort/hash ALL 8 columns'
+values simultaneously, causing temp-file spills that exceed disk capacity.
 
-1. **Every sub-query unconditionally JOINs the `project` table** via `_filtered()`,
-   even when no `dialog_type` filter is active. The only filter that needs the
-   project table is `dialog_type`. Removing the unnecessary JOIN eliminates a
-   hash-join that creates temp files.
+The root cause: cramming all distinct-value aggregations into one query forces
+PostgreSQL to maintain large intermediate state for all columns at once.
 
-2. **4 separate QC score queries + 1 reviewer query** each do a full
-   `qc → interaction → project` join chain. Merging them into a single query
-   reduces 5 full scans to 1.
+## Fix — split into per-column `SELECT DISTINCT` queries
 
-## Fix
+1. **Remove the single merged aggregation query** that does 8 `array_agg(distinct(...))`
+   + 6 `min/max` in one shot.
+2. **Replace with 8 individual `SELECT DISTINCT col`** queries — each one only
+   hashes/sorts a single column, so temp files stay tiny (especially for
+   low-cardinality enum columns like status, source, language, type).
+3. **Keep one lightweight min/max-only aggregate** for ranges (start_time,
+   dialog_length, duration) — no DISTINCT needed, no temp files.
+4. Other queries (dialog_type, QC scores, channel_name, tools_used, feedback)
+   stay unchanged.
+5. `phone_number` stays excluded (1M+ distinct values).
 
-1. Make the project JOIN in `_filtered()` conditional — only add it when
-   `dialog_type` is present in `filter_kwargs`.
-2. Merge the 4 QC range queries + reviewer distinct query into one merged query.
-
-Total queries: 12 → 8, project JOINs removed from most queries when
-`dialog_type` is not filtered.
+Total execute calls: 6 → 14, but each query is drastically simpler and cannot
+overflow temp disk.
 
 ## Files to Change
 
 | File | Change |
 |------|--------|
-| `app/infra/db/repositories/interaction.py` | Conditional project JOIN in `_filtered()`; merge QC + reviewer queries. |
+| `app/infra/db/repositories/interaction.py` | Split merged query into per-column DISTINCT + ranges aggregate. |
+| `tests/test_interactions.py` | Update `_multi_execute_side_effect` for 14-call pattern, update execute-count test. |
 
 ## Verification
 

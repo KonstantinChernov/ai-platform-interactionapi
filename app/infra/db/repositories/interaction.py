@@ -437,9 +437,14 @@ class InteractionRepository:
         The project JOIN is only added when ``dialog_type`` is actually filtered,
         avoiding unnecessary hash-joins that cause PostgreSQL temp-file spills.
 
+        Each multi-select column is queried individually with ``SELECT DISTINCT``
+        rather than a single ``array_agg(distinct(...))`` over all columns at once.
+        This prevents PostgreSQL from creating temp files that exceed disk capacity
+        on large tables.
+
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
-        ``phone_number`` is excluded from filter options (high-cardinality PII).
+        ``phone_number`` is excluded from filter options (high-cardinality).
         """
         interaction_model = self._get_model()
         project_model = self._get_project_model()
@@ -453,26 +458,28 @@ class InteractionRepository:
                 q = q.join(project_model, interaction_model.project_id == project_model.id)
             return self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
 
-        merged_query: Any = _filtered(
+        def _coerce_list(values: list[Any] | None) -> list[Any]:
+            if values is None:
+                return []
+            return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
+
+        distinct_columns: list[tuple[str, Any]] = [
+            ("status", interaction_model.status),
+            ("source", interaction_model.source),
+            ("result_call", interaction_model.result_call),
+            ("language", interaction_model.language),
+            ("aiph_scenario_path", interaction_model.aiph_scenario_path),
+            ("hangup_reason", interaction_model.hangup_reason),
+            ("channel_id", interaction_model.channel_id),
+            ("type", interaction_model.type),
+        ]
+        for key, col in distinct_columns:
+            q: Any = _filtered(select(col).where(col.isnot(None)).distinct())
+            rows = await self._session.execute(q)
+            result[key] = _coerce_list([v for (v,) in rows.all()])
+
+        ranges_query: Any = _filtered(
             select(
-                func.array_agg(func.distinct(interaction_model.status)).filter(interaction_model.status.isnot(None)),
-                func.array_agg(func.distinct(interaction_model.source)).filter(interaction_model.source.isnot(None)),
-                func.array_agg(func.distinct(interaction_model.result_call)).filter(
-                    interaction_model.result_call.isnot(None)
-                ),
-                func.array_agg(func.distinct(interaction_model.language)).filter(
-                    interaction_model.language.isnot(None)
-                ),
-                func.array_agg(func.distinct(interaction_model.aiph_scenario_path)).filter(
-                    interaction_model.aiph_scenario_path.isnot(None)
-                ),
-                func.array_agg(func.distinct(interaction_model.hangup_reason)).filter(
-                    interaction_model.hangup_reason.isnot(None)
-                ),
-                func.array_agg(func.distinct(interaction_model.channel_id)).filter(
-                    interaction_model.channel_id.isnot(None)
-                ),
-                func.array_agg(func.distinct(interaction_model.type)).filter(interaction_model.type.isnot(None)),
                 func.min(interaction_model.start_time),
                 func.max(interaction_model.start_time),
                 func.min(interaction_model.dialog_length),
@@ -481,37 +488,15 @@ class InteractionRepository:
                 func.max(interaction_model.duration),
             )
         )
-        merged_row = await self._session.execute(merged_query)
+        ranges_row = await self._session.execute(ranges_query)
         (
-            statuses,
-            sources,
-            result_calls,
-            languages,
-            scenario_paths,
-            hangup_reasons,
-            channel_ids,
-            types,
             start_time_min,
             start_time_max,
             dialog_length_min,
             dialog_length_max,
             duration_min,
             duration_max,
-        ) = merged_row.one()
-
-        def _coerce_list(values: list[Any] | None) -> list[Any]:
-            if values is None:
-                return []
-            return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
-
-        result["status"] = _coerce_list(statuses)
-        result["source"] = _coerce_list(sources)
-        result["result_call"] = _coerce_list(result_calls)
-        result["language"] = _coerce_list(languages)
-        result["aiph_scenario_path"] = _coerce_list(scenario_paths)
-        result["hangup_reason"] = _coerce_list(hangup_reasons)
-        result["channel_id"] = _coerce_list(channel_ids)
-        result["type"] = _coerce_list(types)
+        ) = ranges_row.one()
 
         result["start_date"] = {
             "from": start_time_min.strftime("%Y-%m-%d")
