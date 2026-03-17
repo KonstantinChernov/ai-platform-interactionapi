@@ -4082,17 +4082,75 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         result = await repo.get_filter_options(project_id)
         assert result["phone_number"] == ["+70001112233"]
 
+    @pytest.mark.asyncio
+    async def test_get_filter_options_merged_query_reduces_execute_calls(self) -> None:
+        """Merged aggregation reduces session.execute calls to 9 (was 16+)."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        await repo.get_filter_options(uuid4())
+        assert mock_session.execute.call_count == 9
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_merged_query_with_all_data(self) -> None:
+        """Merged query returns correct results when all fields have data."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect(
+            distinct_values={
+                "status": [("completed",), ("failed",)],
+                "source": [("ROBOT",)],
+                "result_call": [("success",)],
+                "language": [("RU",)],
+                "aiph_scenario_path": [("/path/a",)],
+                "hangup_reason": [("User",)],
+                "channel_id": [(uid,)],
+                "phone_number": [("+71112223344",)],
+                "reviewer_id": [(uid,)],
+                "channel_name": [("Support",)],
+                "tools_used": [("rag_tool",)],
+                "feedback": [("positive",)],
+            },
+            range_values={
+                "start_date": (datetime(2024, 1, 1), datetime(2024, 12, 31)),
+                "dialog_length": (3, 50),
+                "duration": (10, 600),
+                "tts_score": (1, 5),
+                "asr_score": (2, 4),
+                "script_score": (1, 3),
+                "ai_score": (0, 5),
+            },
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(uuid4())
+
+        assert result["status"] == ["completed", "failed"]
+        assert result["source"] == ["ROBOT"]
+        assert result["channel_id"] == [str(uid)]
+        assert result["phone_number"] == ["+71112223344"]
+        assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
+        assert result["dialog_length"] == {"from": 3, "to": 50}
+        assert result["duration"] == {"from": 10, "to": 600}
+        assert result["tts_score"] == {"from": 1, "to": 5}
+        assert result["reviewer_id"] == [str(uid)]
+        assert result["channel_name"] == ["Support"]
+        assert result["tools_used"] == ["rag_tool"]
+        assert result["feedback"] == ["positive"]
+
     @staticmethod
     def _multi_execute_side_effect(
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
         range_values: dict[str, tuple[Any, Any]] | None = None,
     ) -> Any:
-        """Build a side_effect callable that returns different results for distinct vs range queries.
+        """Build a side_effect callable matching the merged-query call pattern.
 
-        Since the repository executes many queries sequentially, we track call count
-        and return appropriate mock results. Multi-select fields (8) come first,
-        then start_date range (1), then interaction ranges (2), then QC ranges (4),
-        then reviewer_id distinct (1).
+        Call 0: merged aggregation — single row with 14 columns
+          (8 arrays for multi-select + 6 min/max scalars).
+        Calls 1-4: QC score ranges (tts, asr, script, ai).
+        Call 5: reviewer_id distinct.
+        Call 6: channel_name distinct.
+        Call 7: tools_used distinct.
+        Call 8: feedback union.
         """
         if distinct_values is None:
             distinct_values = {}
@@ -4109,15 +4167,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             "channel_id",
             "phone_number",
         ]
-        range_keys_order = [
-            "start_date",
-            "dialog_length",
-            "duration",
-            "tts_score",
-            "asr_score",
-            "script_score",
-            "ai_score",
-        ]
+        qc_range_keys = ["tts_score", "asr_score", "script_score", "ai_score"]
 
         call_count = 0
 
@@ -4127,18 +4177,36 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             call_count += 1
             mock_result = MagicMock()
 
-            if idx < 8:
-                key = multi_select_keys[idx]
-                mock_result.all.return_value = distinct_values.get(key, [])
+            if idx == 0:
+                arrays: list[list[Any] | None] = []
+                for key in multi_select_keys:
+                    raw = distinct_values.get(key, [])
+                    arrays.append([v for (v,) in raw] if raw else None)
+                start_min, start_max = range_values.get("start_date", (None, None))
+                dl_min, dl_max = range_values.get("dialog_length", (None, None))
+                dur_min, dur_max = range_values.get("duration", (None, None))
+                row = tuple(arrays) + (start_min, start_max, dl_min, dl_max, dur_min, dur_max)
+                mock_result.one.return_value = row
                 return mock_result
-            elif idx < 15:
-                key = range_keys_order[idx - 8]
+            elif idx <= 4:
+                key = qc_range_keys[idx - 1]
                 min_val, max_val = range_values.get(key, (None, None))
                 mock_result.one.return_value = (min_val, max_val)
                 return mock_result
+            elif idx == 5:
+                mock_result.all.return_value = distinct_values.get("reviewer_id", [])
+                return mock_result
+            elif idx == 6:
+                mock_result.all.return_value = distinct_values.get("channel_name", [])
+                return mock_result
+            elif idx == 7:
+                mock_result.all.return_value = distinct_values.get("tools_used", [])
+                return mock_result
+            elif idx == 8:
+                mock_result.all.return_value = distinct_values.get("feedback", [])
+                return mock_result
             else:
-                key = "reviewer_id"
-                mock_result.all.return_value = distinct_values.get(key, [])
+                mock_result.all.return_value = []
                 return mock_result
 
         return _side_effect

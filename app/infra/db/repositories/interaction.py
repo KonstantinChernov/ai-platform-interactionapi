@@ -432,6 +432,9 @@ class InteractionRepository:
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
         Results are scoped by *project_id* when non-null.
+
+        The 8 multi-select columns and 3 range pairs on the interaction table
+        are fetched in a single aggregation query to avoid 11 sequential scans.
         """
         interaction_model = self._get_model()
         qc_model = self._get_quality_control_model()
@@ -442,45 +445,84 @@ class InteractionRepository:
                 return q.where(interaction_model.project_id == project_id)
             return q
 
-        multi_select_interaction_fields: list[tuple[str, Any]] = [
-            ("status", interaction_model.status),
-            ("source", interaction_model.source),
-            ("result_call", interaction_model.result_call),
-            ("language", interaction_model.language),
-            ("aiph_scenario_path", interaction_model.aiph_scenario_path),
-            ("hangup_reason", interaction_model.hangup_reason),
-            ("channel_id", interaction_model.channel_id),
-            ("phone_number", interaction_model.phone_number),
-        ]
-
-        for key, column in multi_select_interaction_fields:
-            query: Any = _project_filter(select(func.distinct(column)).where(column.isnot(None)))
-            rows = await self._session.execute(query)
-            values = [v for (v,) in rows.all()]
-            result[key] = [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
-
-        date_range_query: Any = _project_filter(
-            select(func.min(interaction_model.start_time), func.max(interaction_model.start_time))
+        merged_query: Any = _project_filter(
+            select(
+                func.array_agg(func.distinct(interaction_model.status)).filter(interaction_model.status.isnot(None)),
+                func.array_agg(func.distinct(interaction_model.source)).filter(interaction_model.source.isnot(None)),
+                func.array_agg(func.distinct(interaction_model.result_call)).filter(
+                    interaction_model.result_call.isnot(None)
+                ),
+                func.array_agg(func.distinct(interaction_model.language)).filter(
+                    interaction_model.language.isnot(None)
+                ),
+                func.array_agg(func.distinct(interaction_model.aiph_scenario_path)).filter(
+                    interaction_model.aiph_scenario_path.isnot(None)
+                ),
+                func.array_agg(func.distinct(interaction_model.hangup_reason)).filter(
+                    interaction_model.hangup_reason.isnot(None)
+                ),
+                func.array_agg(func.distinct(interaction_model.channel_id)).filter(
+                    interaction_model.channel_id.isnot(None)
+                ),
+                func.array_agg(func.distinct(interaction_model.phone_number)).filter(
+                    interaction_model.phone_number.isnot(None)
+                ),
+                func.min(interaction_model.start_time),
+                func.max(interaction_model.start_time),
+                func.min(interaction_model.dialog_length),
+                func.max(interaction_model.dialog_length),
+                func.min(interaction_model.duration),
+                func.max(interaction_model.duration),
+            )
         )
-        row = await self._session.execute(date_range_query)
-        min_dt, max_dt = row.one()
-        result["start_date"] = {
-            "from": min_dt.strftime("%Y-%m-%d") if isinstance(min_dt, datetime | date) else min_dt,
-            "to": max_dt.strftime("%Y-%m-%d") if isinstance(max_dt, datetime | date) else max_dt,
-        }
+        merged_row = await self._session.execute(merged_query)
+        (
+            statuses,
+            sources,
+            result_calls,
+            languages,
+            scenario_paths,
+            hangup_reasons,
+            channel_ids,
+            phone_numbers,
+            start_time_min,
+            start_time_max,
+            dialog_length_min,
+            dialog_length_max,
+            duration_min,
+            duration_max,
+        ) = merged_row.one()
 
-        range_interaction_fields: list[tuple[str, Any]] = [
-            ("dialog_length", interaction_model.dialog_length),
-            ("duration", interaction_model.duration),
-        ]
-        for key, column in range_interaction_fields:
-            rq: Any = _project_filter(select(func.min(column), func.max(column)))
-            row = await self._session.execute(rq)
-            min_val, max_val = row.one()
-            result[key] = {
-                "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
-                "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
-            }
+        def _coerce_list(values: list[Any] | None) -> list[Any]:
+            if values is None:
+                return []
+            return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
+
+        result["status"] = _coerce_list(statuses)
+        result["source"] = _coerce_list(sources)
+        result["result_call"] = _coerce_list(result_calls)
+        result["language"] = _coerce_list(languages)
+        result["aiph_scenario_path"] = _coerce_list(scenario_paths)
+        result["hangup_reason"] = _coerce_list(hangup_reasons)
+        result["channel_id"] = _coerce_list(channel_ids)
+        result["phone_number"] = _coerce_list(phone_numbers)
+
+        result["start_date"] = {
+            "from": start_time_min.strftime("%Y-%m-%d")
+            if isinstance(start_time_min, datetime | date)
+            else start_time_min,
+            "to": start_time_max.strftime("%Y-%m-%d")
+            if isinstance(start_time_max, datetime | date)
+            else start_time_max,
+        }
+        result["dialog_length"] = {
+            "from": float(dialog_length_min) if isinstance(dialog_length_min, Decimal) else dialog_length_min,
+            "to": float(dialog_length_max) if isinstance(dialog_length_max, Decimal) else dialog_length_max,
+        }
+        result["duration"] = {
+            "from": float(duration_min) if isinstance(duration_min, Decimal) else duration_min,
+            "to": float(duration_max) if isinstance(duration_max, Decimal) else duration_max,
+        }
 
         qc_range_fields: list[tuple[str, Any]] = [
             ("tts_score", qc_model.tts_score),
