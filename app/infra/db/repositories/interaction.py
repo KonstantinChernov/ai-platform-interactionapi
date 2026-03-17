@@ -433,9 +433,9 @@ class InteractionRepository:
     async def get_filter_options(self, **filter_kwargs: Any) -> dict[str, Any]:
         """Compute filter-option values for all accepted endpoint filters.
 
-        Filters are applied directly to each query via ``_apply_common_filters``
-        (with project join) instead of a materialized ID subquery.  This avoids
-        PostgreSQL temp-file spills on large unfiltered data sets.
+        Filters are applied directly to each query via ``_apply_common_filters``.
+        The project JOIN is only added when ``dialog_type`` is actually filtered,
+        avoiding unnecessary hash-joins that cause PostgreSQL temp-file spills.
 
         Multi-select filters return distinct non-null values.
         Range / date-range filters return ``{"from": min, "to": max}``.
@@ -446,8 +446,10 @@ class InteractionRepository:
         qc_model = self._get_quality_control_model()
         result: dict[str, Any] = {}
 
+        needs_project_join = filter_kwargs.get("dialog_type") is not None
+
         def _filtered(q: Any, *, has_project_join: bool = False) -> Any:
-            if not has_project_join:
+            if not has_project_join and needs_project_join:
                 q = q.join(project_model, interaction_model.project_id == project_model.id)
             return self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
 
@@ -538,33 +540,46 @@ class InteractionRepository:
         rows = await self._session.execute(dialog_type_query)
         result["dialog_type"] = [v.value if hasattr(v, "value") else v for (v,) in rows.all()]
 
-        qc_range_fields: list[tuple[str, Any]] = [
-            ("tts_score", qc_model.tts_score),
-            ("asr_score", qc_model.asr_score),
-            ("script_score", qc_model.script_score),
-            ("ai_score", qc_model.ai_score),
-        ]
-        for key, column in qc_range_fields:
-            qc_query: Any = _filtered(
-                select(func.min(column), func.max(column))
-                .select_from(qc_model)
-                .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+        qc_merged_query: Any = _filtered(
+            select(
+                func.min(qc_model.tts_score),
+                func.max(qc_model.tts_score),
+                func.min(qc_model.asr_score),
+                func.max(qc_model.asr_score),
+                func.min(qc_model.script_score),
+                func.max(qc_model.script_score),
+                func.min(qc_model.ai_score),
+                func.max(qc_model.ai_score),
+                func.array_agg(func.distinct(qc_model.reviewer_id)).filter(qc_model.reviewer_id.isnot(None)),
             )
-            row = await self._session.execute(qc_query)
-            min_val, max_val = row.one()
+            .select_from(qc_model)
+            .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+        )
+        qc_row = await self._session.execute(qc_merged_query)
+        (
+            tts_min,
+            tts_max,
+            asr_min,
+            asr_max,
+            script_min,
+            script_max,
+            ai_min,
+            ai_max,
+            reviewer_ids,
+        ) = qc_row.one()
+
+        for key, min_val, max_val in [
+            ("tts_score", tts_min, tts_max),
+            ("asr_score", asr_min, asr_max),
+            ("script_score", script_min, script_max),
+            ("ai_score", ai_min, ai_max),
+        ]:
             result[key] = {
                 "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
                 "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
             }
 
-        reviewer_query: Any = _filtered(
-            select(func.distinct(qc_model.reviewer_id))
-            .select_from(qc_model)
-            .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-            .where(qc_model.reviewer_id.isnot(None))
-        )
-        rows = await self._session.execute(reviewer_query)
-        result["reviewer_id"] = [str(v) for (v,) in rows.all()]
+        result["reviewer_id"] = [str(v) for v in (reviewer_ids or [])]
 
         channel_model = self._get_channel_model()
         channel_name_query: Any = _filtered(
