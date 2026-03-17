@@ -1,5 +1,7 @@
 """Add composite index (project_id, phone_number) on interaction table.
 
+Uses CONCURRENTLY to avoid table-level locks.
+
 Revision ID: 014_project_phone_idx
 Revises: 013_add_tools_used
 Create Date: 2026-03-17
@@ -7,6 +9,8 @@ Create Date: 2026-03-17
 """
 
 from collections.abc import Sequence
+
+import sqlalchemy as sa
 
 from alembic import op
 
@@ -17,13 +21,15 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.create_index(
-        "ix_interaction_project_phone",
-        "interaction",
-        ["project_id", "phone_number"],
-        if_not_exists=True,
+    op.execute(sa.text("COMMIT"))
+    op.execute(
+        sa.text(
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_interaction_project_phone "
+            "ON interaction (project_id, phone_number)"
+        )
     )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_interaction_project_phone", table_name="interaction")
+    op.execute(sa.text("COMMIT"))
+    op.execute(sa.text("DROP INDEX CONCURRENTLY IF EXISTS ix_interaction_project_phone"))
