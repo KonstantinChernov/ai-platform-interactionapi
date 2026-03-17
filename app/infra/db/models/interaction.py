@@ -137,6 +137,7 @@ class Interaction(Base):
         Index("ix_interaction_duration", "duration"),
         Index("ix_interaction_hangup_reason", "hangup_reason"),
         Index("ix_interaction_phone_number", "phone_number"),
+        Index("ix_interaction_project_phone", "project_id", "phone_number"),
         Index("ix_interaction_aiph_scenario_path", "aiph_scenario_path"),
         Index("ix_interaction_dialog_length", "dialog_length"),
         Index("ix_interaction_result_call", "result_call"),
