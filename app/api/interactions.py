@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import DbSession
-from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
+from app.infra.db.models.enums import DialogType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.schemas.interaction import InteractionDetailResponse, InteractionListResponse
 from app.services.interaction import InteractionNotFoundError, InteractionService
@@ -32,7 +32,6 @@ async def list_interactions(
     offset: int = Query(default=0, ge=0, description="Number of items to skip"),
     limit: int = Query(default=20, ge=1, le=100, description="Maximum number of items to return"),
     project_id: UUID | None = Query(default=None, description="Filter by project ID"),
-    type: EntityType | None = Query(default=None, description="Filter by entity type (VOICE/CHAT)"),
     dialog_type: DialogType | None = Query(default=None, description="Filter by dialog type (RASA/LLM)"),
     channel_id: UUID | None = Query(default=None, description="Filter by channel ID"),
     start_date: datetime | None = Query(default=None, description="Filter by start_time >= start_date"),
@@ -100,7 +99,6 @@ async def list_interactions(
     return await service.list_interactions(
         offset=offset,
         limit=limit,
-        type=type,
         dialog_type=dialog_type,
         project_id=project_id,
         channel_id=channel_id,
