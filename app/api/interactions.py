@@ -7,7 +7,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import DbSession
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.schemas.interaction import InteractionDetailResponse, InteractionListResponse
 from app.services.interaction import InteractionNotFoundError, InteractionService
@@ -45,6 +45,7 @@ def _build_filter_kwargs(
     script_score: list[int] | None,
     ai_score: list[int] | None,
     reviewer_id: UUID | None,
+    type: EntityType | None,
     is_empty: bool,
 ) -> dict[str, Any]:
     return {
@@ -76,6 +77,7 @@ def _build_filter_kwargs(
         "script_score": script_score,
         "ai_score": ai_score,
         "reviewer_id": reviewer_id,
+        "type": type,
         "is_empty": is_empty,
     }
 
@@ -102,7 +104,11 @@ async def list_interactions(
     channel_id: UUID | None = Query(default=None, description="Filter by channel ID"),
     start_date: datetime | None = Query(default=None, description="Filter by start_time >= start_date"),
     end_date: datetime | None = Query(default=None, description="Filter by start_time <= end_date"),
-    phone_number: str | None = Query(default=None, max_length=50, description="Filter by phone number (exact match)"),
+    phone_number: str | None = Query(
+        default=None,
+        max_length=50,
+        description="Filter by phone number (partial freetext search, case-insensitive)",
+    ),
     status: str | None = Query(default=None, max_length=50, description="Filter by status"),
     source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
     result_call: list[str] | None = Query(
@@ -154,6 +160,7 @@ async def list_interactions(
         default=None, description="Filter by AI score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     ),
     reviewer_id: UUID | None = Query(default=None, description="Filter by annotator/reviewer ID"),
+    type: EntityType | None = Query(default=None, description="Filter by entity type (VOICE/CHAT)"),
     is_empty: bool = Query(
         default=False,
         description="When false (default), exclude empty dialogs (is_empty=false and dialog_length!=0). "
@@ -193,6 +200,7 @@ async def list_interactions(
         script_score=script_score,
         ai_score=ai_score,
         reviewer_id=reviewer_id,
+        type=type,
         is_empty=is_empty,
     )
 
@@ -238,6 +246,7 @@ async def get_filter_options(
     script_score: list[int] | None = Query(default=None, description="Filter by Script score"),
     ai_score: list[int] | None = Query(default=None, description="Filter by AI score"),
     reviewer_id: UUID | None = Query(default=None, description="Filter by reviewer ID"),
+    type: EntityType | None = Query(default=None, description="Filter by entity type (VOICE/CHAT)"),
     is_empty: bool = Query(default=False, description="Include empty dialogs"),
 ) -> dict[str, Any]:
     """Return available filter option values, scoped by all active filters."""
@@ -271,6 +280,7 @@ async def get_filter_options(
         script_score=script_score,
         ai_score=ai_score,
         reviewer_id=reviewer_id,
+        type=type,
         is_empty=is_empty,
     )
     return await service.get_filter_options(**kwargs)

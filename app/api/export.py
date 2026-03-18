@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
 
 from app.api.deps import DbSession
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.services.export import ExportService
 
@@ -39,7 +39,11 @@ async def export_dialogs(
     channel_id: UUID | None = Query(default=None, description="Filter by channel ID"),
     start_date: datetime | None = Query(default=None, description="Filter by start_time >= start_date"),
     end_date: datetime | None = Query(default=None, description="Filter by start_time <= end_date"),
-    phone_number: str | None = Query(default=None, max_length=50, description="Filter by phone number (exact match)"),
+    phone_number: str | None = Query(
+        default=None,
+        max_length=50,
+        description="Filter by phone number (partial freetext search, case-insensitive)",
+    ),
     status: str | None = Query(default=None, max_length=50, description="Filter by status"),
     source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
     result_call: list[str] | None = Query(
@@ -91,6 +95,7 @@ async def export_dialogs(
         default=None, description="Filter by AI score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     ),
     reviewer_id: UUID | None = Query(default=None, description="Filter by annotator/reviewer ID"),
+    type: EntityType | None = Query(default=None, description="Filter by entity type (VOICE/CHAT)"),
     is_empty: bool = Query(
         default=False,
         description="When false (default), exclude empty dialogs. When true, return all including empty ones.",
@@ -127,6 +132,7 @@ async def export_dialogs(
         script_score=script_score,
         ai_score=ai_score,
         reviewer_id=reviewer_id,
+        type=type,
         is_empty=is_empty,
     )
 

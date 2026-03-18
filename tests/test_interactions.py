@@ -2070,15 +2070,15 @@ class TestInteractionRepositoryMessageContentSearch:
         assert "EXISTS" not in sql.upper()
 
     @pytest.mark.asyncio
-    async def test_get_list_search_special_chars_in_pattern(self) -> None:
-        """get_list preserves special characters in the ILIKE pattern."""
+    async def test_get_list_search_special_chars_escaped(self) -> None:
+        """get_list escapes LIKE metacharacters in message_content_search."""
         mock_session = self._setup_mock_session()
         repo = self._make_repo(mock_session)
 
         await repo.get_list(message_content_search="say%hello")
 
         sql = self._extract_sql(mock_session)
-        assert "%say%hello%" in sql
+        assert r"say\%hello" in sql
 
 
 class TestInteractionServiceMessageContentSearch:
@@ -3848,6 +3848,7 @@ EXPECTED_FILTER_KEYS = {
     "channel_name",
     "tools_used",
     "feedback",
+    "type",
 }
 
 
@@ -5426,3 +5427,488 @@ class TestInteractionFilterParamsFullNewFields:
         assert params.channel_name == ["ch1"]
         assert params.tools_used == ["tool1"]
         assert params.feedback == ["fb1"]
+
+
+# ==================== phone_number partial (ILIKE) search Tests ====================
+
+
+class TestInteractionRepositoryPhoneNumberIlike:
+    """Tests that phone_number filter uses ILIKE partial match with metachar escaping."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_phone_number_uses_ilike(self) -> None:
+        """phone_number filter produces ILIKE (compiled as lower(col) LIKE lower(val))."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(phone_number="123")
+
+        sql = self._extract_sql(mock_session)
+        sql_lower = sql.lower()
+        assert "like" in sql_lower
+        assert "lower" in sql_lower
+        assert "phone_number" in sql_lower
+
+    @pytest.mark.asyncio
+    async def test_get_list_phone_number_wraps_with_percent(self) -> None:
+        """phone_number ILIKE pattern is wrapped with % on both sides."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(phone_number="123")
+
+        sql = self._extract_sql(mock_session)
+        assert "%123%" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_phone_number_uses_ilike(self) -> None:
+        """get_total_count with phone_number also uses ILIKE."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(phone_number="+7")
+
+        sql = self._extract_sql(mock_session)
+        sql_lower = sql.lower()
+        assert "like" in sql_lower
+        assert "lower" in sql_lower
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_phone_number_uses_ilike(self) -> None:
+        """get_for_export with phone_number uses ILIKE."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_unique = MagicMock()
+        mock_unique.scalars.return_value.all.return_value = []
+        mock_result.unique.return_value = mock_unique
+        mock_session.execute.return_value = mock_result
+
+        repo = self._make_repo(mock_session)
+        await repo.get_for_export(phone_number="456")
+
+        sql = self._extract_sql(mock_session)
+        sql_lower = sql.lower()
+        assert "like" in sql_lower
+        assert "lower" in sql_lower
+
+    @pytest.mark.asyncio
+    async def test_phone_number_escapes_percent(self) -> None:
+        """LIKE metachar % in phone_number value is escaped."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(phone_number="100%")
+
+        sql = self._extract_sql(mock_session)
+        assert r"100\%" in sql
+
+    @pytest.mark.asyncio
+    async def test_phone_number_escapes_underscore(self) -> None:
+        """LIKE metachar _ in phone_number value is escaped."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(phone_number="1_2")
+
+        sql = self._extract_sql(mock_session)
+        assert r"1\_2" in sql
+
+    @pytest.mark.asyncio
+    async def test_phone_number_escapes_backslash(self) -> None:
+        r"""LIKE metachar \ in phone_number value is escaped."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(phone_number=r"1\2")
+
+        sql = self._extract_sql(mock_session)
+        assert r"1\\2" in sql
+
+    @pytest.mark.asyncio
+    async def test_phone_number_none_no_ilike(self) -> None:
+        """When phone_number is None, no ILIKE appears in SQL."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(phone_number=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "ILIKE" not in sql.upper()
+
+
+# ==================== message_content_search SQL-safety Tests ====================
+
+
+class TestMessageContentSearchEscape:
+    """Tests that message_content_search escapes LIKE metacharacters."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_message_search_escapes_percent(self) -> None:
+        """LIKE metachar % in message_content_search is escaped."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="100%")
+
+        sql = self._extract_sql(mock_session)
+        assert r"100\%" in sql
+
+    @pytest.mark.asyncio
+    async def test_message_search_escapes_underscore(self) -> None:
+        """LIKE metachar _ in message_content_search is escaped."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="hello_world")
+
+        sql = self._extract_sql(mock_session)
+        assert r"hello\_world" in sql
+
+    @pytest.mark.asyncio
+    async def test_message_search_normal_text_unchanged(self) -> None:
+        """Normal text in message_content_search is not altered."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(message_content_search="hello")
+
+        sql = self._extract_sql(mock_session)
+        assert "%hello%" in sql
+
+
+# ==================== type (EntityType) filter Tests ====================
+
+
+class TestInteractionRepositoryTypeFilter:
+    """Tests that type filter is applied correctly in repository."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_type_voice(self) -> None:
+        """get_list with type=VOICE filters by type."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(type=EntityType.VOICE)
+
+        sql = self._extract_sql(mock_session)
+        assert "'VOICE'" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_type_chat(self) -> None:
+        """get_list with type=CHAT filters by type."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(type=EntityType.CHAT)
+
+        sql = self._extract_sql(mock_session)
+        assert "'CHAT'" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_type_no_type_filter(self) -> None:
+        """get_list without type does not add type clause."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(type=None)
+
+        sql = self._extract_sql(mock_session)
+        assert "interaction.type" not in sql.lower() or "'VOICE'" not in sql
+
+    @pytest.mark.asyncio
+    async def test_get_total_count_with_type(self) -> None:
+        """get_total_count with type filters by type."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_total_count(type=EntityType.VOICE)
+
+        sql = self._extract_sql(mock_session)
+        assert "'VOICE'" in sql
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_with_type(self) -> None:
+        """get_for_export with type filters by type."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_unique = MagicMock()
+        mock_unique.scalars.return_value.all.return_value = []
+        mock_result.unique.return_value = mock_unique
+        mock_session.execute.return_value = mock_result
+
+        repo = self._make_repo(mock_session)
+        await repo.get_for_export(type=EntityType.CHAT)
+
+        sql = self._extract_sql(mock_session)
+        assert "'CHAT'" in sql
+
+    @pytest.mark.asyncio
+    async def test_type_combined_with_project_id(self) -> None:
+        """type filter works in combination with project_id."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+        pid = uuid4()
+
+        await repo.get_list(type=EntityType.VOICE, project_id=pid)
+
+        sql = self._extract_sql(mock_session)
+        assert "'VOICE'" in sql
+        assert "project_id" in sql.lower()
+
+
+# ==================== type in API endpoint Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_type_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list endpoint accepts type filter and forwards to service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?type=VOICE")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["type"] == EntityType.VOICE
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_with_type_chat(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that list endpoint accepts type=CHAT."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?type=CHAT")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["type"] == EntityType.CHAT
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_type_none_by_default(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that type defaults to None when not provided."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["type"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_invalid_type_returns_422(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that invalid type enum value returns 422."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?type=INVALID")
+
+        assert response.status_code == 400 or response.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_filter_options_with_type_param(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filter-options endpoint accepts type param and forwards it."""
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["type"] = ["VOICE", "CHAT"]
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/filter-options?type=VOICE")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.get_filter_options.call_args.kwargs
+        assert call_kwargs["type"] == EntityType.VOICE
+
+
+@pytest.mark.asyncio
+async def test_filter_options_includes_type_key(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that filter options response includes 'type' key with EntityType values."""
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["type"] = ["VOICE", "CHAT"]
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/filter-options")
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "type" in data
+        assert "VOICE" in data["type"]
+        assert "CHAT" in data["type"]
+
+
+# ==================== type in schema Tests ====================
+
+
+class TestInteractionFilterParamsFullTypeField:
+    """Tests for the type field in InteractionFilterParamsFull schema."""
+
+    def test_type_defaults_to_none(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull()
+        assert params.type is None
+
+    def test_type_accepts_voice(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(type=EntityType.VOICE)
+        assert params.type == EntityType.VOICE
+
+    def test_type_accepts_chat(self) -> None:
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        params = InteractionFilterParamsFull(type=EntityType.CHAT)
+        assert params.type == EntityType.CHAT
+
+    def test_type_rejects_invalid_value(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParamsFull
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParamsFull(type="INVALID")  # type: ignore[arg-type]
+
+
+class TestExportDialogsFilterParamsTypeField:
+    """Tests for the type field in ExportDialogsFilterParams schema."""
+
+    def test_type_defaults_to_none(self) -> None:
+        from app.schemas.export import ExportDialogsFilterParams
+
+        params = ExportDialogsFilterParams()
+        assert params.type is None
+
+    def test_type_accepts_voice(self) -> None:
+        from app.schemas.export import ExportDialogsFilterParams
+
+        params = ExportDialogsFilterParams(type=EntityType.VOICE)
+        assert params.type == EntityType.VOICE
+
+    def test_type_accepts_chat(self) -> None:
+        from app.schemas.export import ExportDialogsFilterParams
+
+        params = ExportDialogsFilterParams(type=EntityType.CHAT)
+        assert params.type == EntityType.CHAT
+
+    def test_type_rejects_invalid_value(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.export import ExportDialogsFilterParams
+
+        with pytest.raises(ValidationError):
+            ExportDialogsFilterParams(type="INVALID")  # type: ignore[arg-type]

@@ -10,7 +10,7 @@ from sqlalchemy import exists, func, literal, or_, select, union
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.infra.db.models.enums import DialogType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -127,6 +127,11 @@ class InteractionRepository:
         r = row.one()
         return r[0], r[1]
 
+    @staticmethod
+    def _escape_like(value: str) -> str:
+        """Escape LIKE/ILIKE metacharacters (\\, %, _) so they match literally."""
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
     def _apply_common_filters(
         self,
         query: Any,
@@ -161,6 +166,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        type: EntityType | None = None,
         is_empty: bool = False,
     ) -> Any:
         """Apply all filter clauses to a query. Shared across get_list, get_total_count, get_for_export."""
@@ -179,7 +185,8 @@ class InteractionRepository:
         if end_date is not None:
             query = query.where(model.start_time <= end_date)
         if phone_number is not None:
-            query = query.where(model.phone_number == str(phone_number))
+            escaped = self._escape_like(str(phone_number))
+            query = query.where(model.phone_number.ilike(f"%{escaped}%"))
         if status is not None:
             query = query.where(model.status == status)
         if source is not None:
@@ -200,6 +207,8 @@ class InteractionRepository:
             query = query.where(model.aiph_scenario_path == aiph_scenario_path)
         if hangup_reason is not None:
             query = query.where(model.hangup_reason == hangup_reason)
+        if type is not None:
+            query = query.where(model.type == type)
 
         if channel_name is not None:
             channel_model = self._get_channel_model()
@@ -227,10 +236,11 @@ class InteractionRepository:
 
         if message_content_search is not None:
             message_model = self._get_message_model()
+            escaped_search = self._escape_like(message_content_search)
             query = query.where(
                 exists().where(
                     message_model.interaction_id == model.id,
-                    message_model.content.ilike(f"%{message_content_search}%"),
+                    message_model.content.ilike(f"%{escaped_search}%"),
                 )
             )
 
@@ -363,6 +373,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        type: EntityType | None = None,
         is_empty: bool = False,
     ) -> "list[Interaction]":
         """Get paginated list of interactions with filters."""
@@ -406,6 +417,7 @@ class InteractionRepository:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            type=type,
             is_empty=is_empty,
         )
         query = query.offset(offset).limit(limit)
@@ -442,6 +454,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        type: EntityType | None = None,
         is_empty: bool = False,
     ) -> int:
         """Get total count of interactions with filters.
@@ -487,6 +500,7 @@ class InteractionRepository:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            type=type,
             is_empty=is_empty,
         )
         result: Any = await self._session.execute(query)
@@ -515,6 +529,7 @@ class InteractionRepository:
         result: dict[str, Any] = {
             "source": [e.value for e in SourceType],
             "language": [e.value for e in LanguageType],
+            "type": [e.value for e in EntityType],
         }
         # ---- task factories: each is an async fn(session) -> value --------
 
@@ -709,6 +724,7 @@ class InteractionRepository:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        type: EntityType | None = None,
         is_empty: bool = False,
     ) -> "list[Interaction]":
         """Get interactions with eagerly loaded messages and quality_controls for export (no pagination)."""
@@ -755,6 +771,7 @@ class InteractionRepository:
             script_score=script_score,
             ai_score=ai_score,
             reviewer_id=reviewer_id,
+            type=type,
             is_empty=is_empty,
         )
         result: Any = await self._session.execute(query)

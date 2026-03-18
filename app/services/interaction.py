@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import CrmType, DialogType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.models.enums import CrmType, DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 from app.infra.db.repositories.interaction import InteractionRepository
 from app.infra.db.session import async_session_factory
 from app.schemas.channel import ChannelResponse
@@ -88,6 +88,7 @@ class InteractionService:
         script_score: list[int] | None = None,
         ai_score: list[int] | None = None,
         reviewer_id: UUID | None = None,
+        type: EntityType | None = None,
         is_empty: bool = False,
     ) -> InteractionListResponse:
         """Get paginated list of all interactions (RASA + LLM) with optional filters."""
@@ -120,6 +121,7 @@ class InteractionService:
             "script_score": script_score,
             "ai_score": ai_score,
             "reviewer_id": reviewer_id,
+            "type": type,
             "is_empty": is_empty,
         }
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
