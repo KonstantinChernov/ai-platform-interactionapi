@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.models.enums import CrmType, DialogType, LanguageType, SourceType, SpeakerRole
 from app.infra.db.repositories.interaction import InteractionRepository
+from app.infra.db.session import async_session_factory
 from app.schemas.channel import ChannelResponse
 from app.schemas.interaction import (
     DeltamMetaResponse,
@@ -39,7 +40,7 @@ class InteractionService:
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
-        self._repo = InteractionRepository(session)
+        self._repo = InteractionRepository(session, session_factory=async_session_factory)
 
     async def get_interaction(self, interaction_id: UUID) -> InteractionDetailResponse:
         """Get an interaction by ID with full details (metas loaded based on project)."""
@@ -123,14 +124,12 @@ class InteractionService:
         }
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
         total = await self._repo.get_total_count(**filter_kwargs)
-        filter_options = await self.get_filter_options(**filter_kwargs)
         stats = await self._repo.get_interaction_stats([i.id for i in interactions])
         return InteractionListResponse(
             items=[self._to_short_response(i, stats.get(i.id, {})) for i in interactions],
             total=total,
             offset=offset,
             limit=limit,
-            filter=filter_options,
         )
 
     @staticmethod
