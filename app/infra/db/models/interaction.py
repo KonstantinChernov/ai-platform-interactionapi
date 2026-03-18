@@ -214,4 +214,10 @@ class Interaction(Base):
             "project_id",
             postgresql_where=text("is_empty = false AND dialog_length != 0 AND cardinality(tools_used) > 0"),
         ),
+        Index(
+            "ix_interaction_phone_number_gin",
+            "phone_number",
+            postgresql_using="gin",
+            postgresql_ops={"phone_number": "gin_trgm_ops"},
+        ),
     )
