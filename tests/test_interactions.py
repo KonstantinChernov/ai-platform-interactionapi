@@ -3470,6 +3470,46 @@ class TestRasaFilterServiceForwarding:
         assert list_kw["ai_score"] is None
         assert list_kw["reviewer_id"] is None
 
+    @pytest.mark.asyncio
+    async def test_service_forwards_filters_to_get_filter_options(self) -> None:
+        """Service.list_interactions passes all filter kwargs to get_filter_options."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
+        service._repo = mock_repo
+
+        pid = uuid4()
+        await service.list_interactions(project_id=pid, status="completed", language=LanguageType.RU)
+
+        fo_kw = mock_repo.get_filter_options.call_args.kwargs
+        assert fo_kw["project_id"] == pid
+        assert fo_kw["status"] == "completed"
+        assert fo_kw["language"] == LanguageType.RU
+
+    @pytest.mark.asyncio
+    async def test_service_get_filter_options_no_filters(self) -> None:
+        """Service.list_interactions passes default None filters to get_filter_options."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        mock_repo.get_filter_options.return_value = {}
+        service._repo = mock_repo
+
+        await service.list_interactions()
+
+        fo_kw = mock_repo.get_filter_options.call_args.kwargs
+        assert fo_kw["project_id"] is None
+        assert fo_kw["status"] is None
+
 
 class TestRasaFilterAPIEndpoint:
     """Tests for new RASA filter query parameters on GET /interactions."""
@@ -3984,7 +4024,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         mock_session.execute.return_value = mock_result_distinct
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(uuid4())
+        result = await repo.get_filter_options(project_id=uuid4())
         assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
     @pytest.mark.asyncio
@@ -3993,7 +4033,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(None)
+        result = await repo.get_filter_options()
         assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
     @pytest.mark.asyncio
@@ -4003,7 +4043,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         statuses = [("completed",), ("failed",)]
         mock_session.execute.side_effect = self._multi_execute_side_effect(distinct_values={"status": statuses})
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(uuid4())
+        result = await repo.get_filter_options(project_id=uuid4())
         assert isinstance(result["status"], list)
         assert "completed" in result["status"]
         assert "failed" in result["status"]
@@ -4014,7 +4054,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect(range_values={"dialog_length": (5, 100)})
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(uuid4())
+        result = await repo.get_filter_options(project_id=uuid4())
         assert isinstance(result["dialog_length"], dict)
         assert result["dialog_length"]["from"] == 5
         assert result["dialog_length"]["to"] == 100
@@ -4029,7 +4069,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             range_values={"start_date": (dt(2024, 1, 1), dt(2024, 12, 31))}
         )
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(uuid4())
+        result = await repo.get_filter_options(project_id=uuid4())
         assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
 
     @pytest.mark.asyncio
@@ -4041,9 +4081,32 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             distinct_values={"channel_id": [(uid,)], "reviewer_id": [(uid,)]}
         )
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(uuid4())
+        result = await repo.get_filter_options(project_id=uuid4())
         assert result["channel_id"] == [str(uid)]
         assert result["reviewer_id"] == [str(uid)]
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_accepts_all_filters(self) -> None:
+        """get_filter_options forwards filter_kwargs to _apply_common_filters."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(
+            project_id=uuid4(),
+            status="completed",
+            source=SourceType.ROBOT,
+            language=LanguageType.RU,
+        )
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_no_filters(self) -> None:
+        """get_filter_options works when called with no filters at all."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
     @staticmethod
     def _multi_execute_side_effect(

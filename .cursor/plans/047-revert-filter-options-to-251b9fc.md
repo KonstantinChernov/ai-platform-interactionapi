@@ -26,20 +26,36 @@
 | `app/infra/db/repositories/interaction.py` | Remove `("phone_number", ...)` from `multi_select_interaction_fields` |
 | `tests/test_interactions.py` | Remove `"phone_number"` from `EXPECTED_FILTER_KEYS`, remove phone_number tests, update `_multi_execute_side_effect` |
 
+### Enhancement: filter options accept all filters (not only project_id)
+
+Make `get_filter_options` apply the same filters as `_apply_common_filters` so filter-option
+values reflect only the rows matching the currently active filters.
+
+**Approach**: Each filter-option query joins `project_model` and calls `_apply_common_filters(**filter_kwargs)`.
+No subquery-IDs pattern — filters are applied directly on each query via WHERE/EXISTS/JOIN clauses.
+
+| File | Action |
+|------|--------|
+| `app/infra/db/repositories/interaction.py` | Change `get_filter_options(project_id)` → `get_filter_options(**filter_kwargs)`. Replace `_project_filter()` with `_filtered()` that wraps `_apply_common_filters`. Each query adds `.select_from(interaction_model).join(project_model, ...)` before `_filtered()`. |
+| `app/services/interaction.py` | Change `get_filter_options(project_id)` → `get_filter_options(**filter_kwargs)`. In `list_interactions`, pass `**filter_kwargs` instead of just `project_id`. |
+| `tests/test_interactions.py` | Update repo test calls from `get_filter_options(uuid4())` → `get_filter_options(project_id=uuid4())`. Add test verifying filters are forwarded to `get_filter_options`. |
+
 ## Commands to run
 
 1. `git checkout 251b9fc -- <8 files>`
 2. Apply post-revert patch (manual edits)
-3. `ruff format --check .`
-4. `ruff check .`
-5. `mypy app tests`
-6. `pytest`
-7. `git add && git commit`
-8. `git push -u origin feat/047-revert-filter-options-to-251b9fc`
-9. Create MR via `glab`
+3. Apply filter-options enhancement
+4. `ruff format --check .`
+5. `ruff check .`
+6. `mypy app tests`
+7. `pytest`
+8. `git add && git commit`
+9. `git push -u origin feat/047-revert-filter-options-to-251b9fc`
+10. Create MR via `glab`
 
 ## Risks / Rollback
 
 - Alembic migrations 014/015 remain — indexes exist in DB and model; this is consistent.
-- The reverted `get_filter_options` uses slower `SELECT DISTINCT` pattern but is correct.
+- The reverted `get_filter_options` uses `SELECT DISTINCT` pattern but is correct.
+- Filter-option queries now join project table and apply all filters — slightly more complex SQL but no subquery IDs overhead.
 - Rollback: `git revert HEAD` on the branch.

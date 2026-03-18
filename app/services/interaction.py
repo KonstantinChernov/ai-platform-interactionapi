@@ -50,10 +50,10 @@ class InteractionService:
 
     async def get_filter_options(
         self,
-        project_id: UUID | None,
+        **filter_kwargs: Any,
     ) -> dict[str, Any]:
-        """Fetch available filter option values, scoped by project_id when provided."""
-        return await self._repo.get_filter_options(project_id)
+        """Fetch available filter option values, scoped by all active filters."""
+        return await self._repo.get_filter_options(**filter_kwargs)
 
     async def list_interactions(
         self,
@@ -123,7 +123,7 @@ class InteractionService:
         }
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
         total = await self._repo.get_total_count(**filter_kwargs)
-        filter_options = await self.get_filter_options(project_id)
+        filter_options = await self.get_filter_options(**filter_kwargs)
         stats = await self._repo.get_interaction_stats([i.id for i in interactions])
         return InteractionListResponse(
             items=[self._to_short_response(i, stats.get(i.id, {})) for i in interactions],
