@@ -17,7 +17,7 @@ ingress:
   tls:
     - hosts:
         - interactionapi.ai-test.tbcuz.loc
-      secretName: interactionapi-tls
+      secretName: wildcard-default
 
   hosts:
     - host: interactionapi.ai-test.tbcuz.loc
