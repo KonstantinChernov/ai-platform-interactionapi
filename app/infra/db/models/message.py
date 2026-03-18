@@ -43,4 +43,10 @@ class Message(Base):
         Index("ix_message_message_time", "message_time"),
         Index("ix_message_interaction_time", "interaction_id", "message_time"),
         Index("ix_message_aiph_message_id", "aiph_message_id"),
+        Index(
+            "ix_message_interaction_feedback",
+            "interaction_id",
+            "feedback",
+            postgresql_where="feedback IS NOT NULL",
+        ),
     )

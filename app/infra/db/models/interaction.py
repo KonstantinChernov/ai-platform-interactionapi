@@ -141,45 +141,77 @@ class Interaction(Base):
         Index("ix_interaction_aiph_scenario_path", "aiph_scenario_path"),
         Index("ix_interaction_dialog_length", "dialog_length"),
         Index("ix_interaction_result_call", "result_call"),
-        # Partial indexes for filter-options skip-scan (task 046)
+        # Composite partial indexes for filter-options (task 048)
+        # project_id prefix enables skip-scan CTE per project
         Index(
-            "ix_interaction_status_active",
+            "ix_interaction_proj_status_active",
+            "project_id",
             "status",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_result_call_active",
+            "ix_interaction_proj_result_call_active",
+            "project_id",
             "result_call",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_scenario_active",
+            "ix_interaction_proj_scenario_active",
+            "project_id",
             "aiph_scenario_path",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_hangup_active",
+            "ix_interaction_proj_hangup_active",
+            "project_id",
             "hangup_reason",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_channel_id_active",
+            "ix_interaction_proj_channel_id_active",
+            "project_id",
             "channel_id",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_start_time_active",
+            "ix_interaction_proj_start_time_active",
+            "project_id",
             "start_time",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_duration_active",
+            "ix_interaction_proj_duration_active",
+            "project_id",
             "duration",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
         ),
         Index(
-            "ix_interaction_dialog_len_active",
+            "ix_interaction_proj_dialog_len_active",
+            "project_id",
             "dialog_length",
             postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_proj_source_active",
+            "project_id",
+            "source",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_proj_language_active",
+            "project_id",
+            "language",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_proj_feedback_active",
+            "project_id",
+            "feedback",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_proj_tools_nonempty",
+            "project_id",
+            postgresql_where=text("is_empty = false AND dialog_length != 0 AND cardinality(tools_used) > 0"),
         ),
     )

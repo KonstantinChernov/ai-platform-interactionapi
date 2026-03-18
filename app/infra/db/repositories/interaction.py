@@ -1,12 +1,13 @@
 """Interaction repository for database operations."""
 
+import asyncio
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import exists, func, or_, select, union
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import exists, func, literal, or_, select, union
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.infra.db.models.enums import DialogType, LanguageType, SourceType, SpeakerRole
@@ -23,8 +24,13 @@ if TYPE_CHECKING:
 class InteractionRepository:
     """Repository for Interaction read operations."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        session_factory: async_sessionmaker[AsyncSession] | None = None,
+    ) -> None:
         self._session = session
+        self._session_factory = session_factory
 
     def _get_model(self) -> type["Interaction"]:
         """Lazy import to avoid circular imports."""
@@ -61,6 +67,65 @@ class InteractionRepository:
         from app.infra.db.models.channel import Channel
 
         return Channel
+
+    async def _skip_scan_distinct(
+        self,
+        session: AsyncSession,
+        column: Any,
+        filter_kwargs: dict[str, Any],
+    ) -> list[Any]:
+        """Recursive CTE skip-scan for O(K * log N) distinct value retrieval.
+
+        Uses ``ORDER BY col LIMIT 1`` instead of ``MIN(col)`` so it works
+        with any ordered type including UUID.
+
+        Requires a composite partial index ``(project_id, <column>)
+        WHERE is_empty = false AND dialog_length != 0`` for best performance.
+        """
+        model = self._get_model()
+        project_model = self._get_project_model()
+        needs_project_join = filter_kwargs.get("dialog_type") is not None
+
+        def _build_first_query(extra_condition: Any | None = None) -> Any:
+            q = select(column.label("v")).select_from(model)
+            if needs_project_join:
+                q = q.join(project_model, model.project_id == project_model.id)
+            q = self._apply_common_filters(q, model, project_model, **filter_kwargs)
+            q = q.where(column.isnot(None))
+            if extra_condition is not None:
+                q = q.where(extra_condition)
+            q = q.order_by(column).limit(1)
+            return q
+
+        base = _build_first_query()
+        cte = base.cte(name="skip", recursive=True)
+
+        scalar = _build_first_query(column > cte.c.v).correlate(cte).scalar_subquery()
+        recursive = select(scalar.label("v")).where(cte.c.v.isnot(None))
+        cte = cte.union_all(recursive)
+
+        final = select(cte.c.v).where(cte.c.v.isnot(None))
+        rows = await session.execute(final)
+        return [v for (v,) in rows.all()]
+
+    async def _query_min_max(
+        self,
+        session: AsyncSession,
+        column: Any,
+        filter_kwargs: dict[str, Any],
+    ) -> tuple[Any, Any]:
+        """MIN/MAX aggregate leveraging composite partial indexes."""
+        model = self._get_model()
+        project_model = self._get_project_model()
+        needs_project_join = filter_kwargs.get("dialog_type") is not None
+
+        q: Any = select(func.min(column), func.max(column)).select_from(model)
+        if needs_project_join:
+            q = q.join(project_model, model.project_id == project_model.id)
+        q = self._apply_common_filters(q, model, project_model, **filter_kwargs)
+        row = await session.execute(q)
+        r = row.one()
+        return r[0], r[1]
 
     def _apply_common_filters(
         self,
@@ -101,7 +166,7 @@ class InteractionRepository:
         """Apply all filter clauses to a query. Shared across get_list, get_total_count, get_for_export."""
         if not is_empty:
             query = query.where(model.is_empty == False)  # noqa: E712
-            query = query.where(model.dialog_length != 0)
+            query = query.where(model.dialog_length != literal(0))
 
         if dialog_type is not None:
             query = query.where(project_model.dialog_type == dialog_type)
@@ -223,10 +288,7 @@ class InteractionRepository:
         return cast("Interaction | None", result.unique().scalar_one_or_none())
 
     async def get_interaction_stats(self, interaction_ids: list[UUID]) -> dict[UUID, dict[str, Any]]:
-        """Batch fetch likes_count, dislikes_count, and question for given interaction IDs.
-
-        Returns a mapping of interaction_id -> {likes_count, dislikes_count, question}.
-        """
+        """Batch fetch likes_count, dislikes_count, and question for given interaction IDs."""
         if not interaction_ids:
             return {}
 
@@ -382,10 +444,17 @@ class InteractionRepository:
         reviewer_id: UUID | None = None,
         is_empty: bool = False,
     ) -> int:
-        """Get total count of interactions with filters."""
+        """Get total count of interactions with filters.
+
+        Skips the project JOIN when dialog_type is not filtered, allowing
+        PostgreSQL to use a narrower index-only scan on the composite
+        partial index ``(project_id, ...) WHERE is_empty=false AND dialog_length!=0``.
+        """
         model = self._get_model()
         project_model = self._get_project_model()
-        query: Any = select(func.count()).select_from(model).join(project_model, model.project_id == project_model.id)
+        query: Any = select(func.count()).select_from(model)
+        if dialog_type is not None:
+            query = query.join(project_model, model.project_id == project_model.id)
         query = self._apply_common_filters(
             query,
             model,
@@ -427,69 +496,69 @@ class InteractionRepository:
         self,
         **filter_kwargs: Any,
     ) -> dict[str, Any]:
-        """Compute filter-option values scoped by the same filters as the main query.
+        """Compute filter-option values with optimised queries.
 
-        Multi-select filters return distinct non-null values.
-        Range / date-range filters return ``{"from": min, "to": max}``.
-        All incoming filters are applied to every sub-query via ``_apply_common_filters``.
+        Optimisations vs the naive approach:
+        * Hardcoded enum values for ``source`` and ``language`` (no DB hit).
+        * Recursive CTE skip-scan for low-cardinality DISTINCT columns.
+        * Project JOIN skipped when ``dialog_type`` is not filtered.
+        * ``channel_name`` resolved from the small ``channel`` table using
+          already-computed ``channel_id`` values instead of a full interaction scan.
+        * All independent sub-queries run concurrently when a session factory
+          is available.
         """
         interaction_model = self._get_model()
         project_model = self._get_project_model()
         qc_model = self._get_quality_control_model()
-        result: dict[str, Any] = {}
+        needs_project_join = filter_kwargs.get("dialog_type") is not None
 
-        def _filtered(q: Any) -> Any:
-            return self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
+        result: dict[str, Any] = {
+            "source": [e.value for e in SourceType],
+            "language": [e.value for e in LanguageType],
+        }
+        # ---- task factories: each is an async fn(session) -> value --------
 
-        multi_select_interaction_fields: list[tuple[str, Any]] = [
+        skip_scan_fields: list[tuple[str, Any]] = [
             ("status", interaction_model.status),
-            ("source", interaction_model.source),
             ("result_call", interaction_model.result_call),
-            ("language", interaction_model.language),
             ("aiph_scenario_path", interaction_model.aiph_scenario_path),
             ("hangup_reason", interaction_model.hangup_reason),
             ("channel_id", interaction_model.channel_id),
         ]
 
-        for key, column in multi_select_interaction_fields:
-            query: Any = _filtered(
-                select(func.distinct(column))
-                .select_from(interaction_model)
-                .join(project_model, interaction_model.project_id == project_model.id)
-                .where(column.isnot(None))
-            )
-            rows = await self._session.execute(query)
-            values = [v for (v,) in rows.all()]
-            result[key] = [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
+        tasks: list[tuple[str, Any]] = []
 
-        date_range_query: Any = _filtered(
-            select(func.min(interaction_model.start_time), func.max(interaction_model.start_time))
-            .select_from(interaction_model)
-            .join(project_model, interaction_model.project_id == project_model.id)
-        )
-        row = await self._session.execute(date_range_query)
-        min_dt, max_dt = row.one()
-        result["start_date"] = {
-            "from": min_dt.strftime("%Y-%m-%d") if isinstance(min_dt, datetime | date) else min_dt,
-            "to": max_dt.strftime("%Y-%m-%d") if isinstance(max_dt, datetime | date) else max_dt,
-        }
+        for key, col in skip_scan_fields:
 
-        range_interaction_fields: list[tuple[str, Any]] = [
-            ("dialog_length", interaction_model.dialog_length),
-            ("duration", interaction_model.duration),
-        ]
-        for key, column in range_interaction_fields:
-            rq: Any = _filtered(
-                select(func.min(column), func.max(column))
-                .select_from(interaction_model)
-                .join(project_model, interaction_model.project_id == project_model.id)
-            )
-            row = await self._session.execute(rq)
-            min_val, max_val = row.one()
-            result[key] = {
-                "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
-                "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
+            async def _distinct_task(session: AsyncSession, column: Any = col) -> list[Any]:
+                values = await self._skip_scan_distinct(session, column, filter_kwargs)
+                return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
+
+            tasks.append((key, _distinct_task))
+
+        # -- MIN/MAX ranges on interaction table --
+
+        async def _start_date_task(session: AsyncSession) -> dict[str, Any]:
+            min_dt, max_dt = await self._query_min_max(session, interaction_model.start_time, filter_kwargs)
+            return {
+                "from": min_dt.strftime("%Y-%m-%d") if isinstance(min_dt, datetime | date) else min_dt,
+                "to": max_dt.strftime("%Y-%m-%d") if isinstance(max_dt, datetime | date) else max_dt,
             }
+
+        tasks.append(("start_date", _start_date_task))
+
+        for key, col in [("dialog_length", interaction_model.dialog_length), ("duration", interaction_model.duration)]:
+
+            async def _range_task(session: AsyncSession, column: Any = col) -> dict[str, Any]:
+                min_val, max_val = await self._query_min_max(session, column, filter_kwargs)
+                return {
+                    "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
+                    "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
+                }
+
+            tasks.append((key, _range_task))
+
+        # -- QC score ranges --
 
         qc_range_fields: list[tuple[str, Any]] = [
             ("tts_score", qc_model.tts_score),
@@ -497,66 +566,116 @@ class InteractionRepository:
             ("script_score", qc_model.script_score),
             ("ai_score", qc_model.ai_score),
         ]
-        for key, column in qc_range_fields:
-            qc_query: Any = _filtered(
-                select(func.min(column), func.max(column))
+
+        for key, col in qc_range_fields:
+
+            async def _qc_range_task(session: AsyncSession, column: Any = col) -> dict[str, Any]:
+                q: Any = (
+                    select(func.min(column), func.max(column))
+                    .select_from(qc_model)
+                    .join(interaction_model, qc_model.interaction_id == interaction_model.id)
+                )
+                if needs_project_join:
+                    q = q.join(project_model, interaction_model.project_id == project_model.id)
+                q = self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
+                row = await session.execute(q)
+                min_val, max_val = row.one()
+                return {
+                    "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
+                    "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
+                }
+
+            tasks.append((key, _qc_range_task))
+
+        # -- reviewer_id DISTINCT --
+
+        async def _reviewer_task(session: AsyncSession) -> list[str]:
+            q: Any = (
+                select(func.distinct(qc_model.reviewer_id))
                 .select_from(qc_model)
                 .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-                .join(project_model, interaction_model.project_id == project_model.id)
+                .where(qc_model.reviewer_id.isnot(None))
             )
-            row = await self._session.execute(qc_query)
-            min_val, max_val = row.one()
-            result[key] = {
-                "from": float(min_val) if isinstance(min_val, Decimal) else min_val,
-                "to": float(max_val) if isinstance(max_val, Decimal) else max_val,
-            }
+            if needs_project_join:
+                q = q.join(project_model, interaction_model.project_id == project_model.id)
+            q = self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
+            rows = await session.execute(q)
+            return [str(v) for (v,) in rows.all()]
 
-        reviewer_query: Any = _filtered(
-            select(func.distinct(qc_model.reviewer_id))
-            .select_from(qc_model)
-            .join(interaction_model, qc_model.interaction_id == interaction_model.id)
-            .join(project_model, interaction_model.project_id == project_model.id)
-            .where(qc_model.reviewer_id.isnot(None))
-        )
-        rows = await self._session.execute(reviewer_query)
-        result["reviewer_id"] = [str(v) for (v,) in rows.all()]
+        tasks.append(("reviewer_id", _reviewer_task))
 
-        channel_model = self._get_channel_model()
-        channel_name_query: Any = _filtered(
-            select(func.distinct(channel_model.name))
-            .select_from(channel_model)
-            .join(interaction_model, channel_model.id == interaction_model.channel_id)
-            .join(project_model, interaction_model.project_id == project_model.id)
-            .where(channel_model.name.isnot(None))
-        )
-        rows = await self._session.execute(channel_name_query)
-        result["channel_name"] = [v for (v,) in rows.all()]
+        # -- tools_used DISTINCT (unnest) --
 
-        tools_used_query: Any = _filtered(
-            select(func.distinct(func.unnest(interaction_model.tools_used)))
-            .select_from(interaction_model)
-            .join(project_model, interaction_model.project_id == project_model.id)
-        )
-        rows = await self._session.execute(tools_used_query)
-        result["tools_used"] = [v for (v,) in rows.all() if v is not None]
+        async def _tools_used_task(session: AsyncSession) -> list[str]:
+            q: Any = select(func.distinct(func.unnest(interaction_model.tools_used))).select_from(interaction_model)
+            if needs_project_join:
+                q = q.join(project_model, interaction_model.project_id == project_model.id)
+            q = self._apply_common_filters(q, interaction_model, project_model, **filter_kwargs)
+            q = q.where(func.cardinality(interaction_model.tools_used) > literal(0))
+            rows = await session.execute(q)
+            return [v for (v,) in rows.all() if v is not None]
 
-        message_model = self._get_message_model()
-        interaction_feedback_q: Any = _filtered(
-            select(interaction_model.feedback.label("feedback_value"))
-            .select_from(interaction_model)
-            .join(project_model, interaction_model.project_id == project_model.id)
-            .where(interaction_model.feedback.isnot(None))
-        )
-        message_feedback_q: Any = _filtered(
-            select(message_model.feedback.label("feedback_value"))
-            .select_from(message_model)
-            .join(interaction_model, message_model.interaction_id == interaction_model.id)
-            .join(project_model, interaction_model.project_id == project_model.id)
-            .where(message_model.feedback.isnot(None))
-        )
-        feedback_union = union(interaction_feedback_q, message_feedback_q)
-        rows = await self._session.execute(feedback_union)
-        result["feedback"] = [v for (v,) in rows.all()]
+        tasks.append(("tools_used", _tools_used_task))
+
+        # -- feedback UNION --
+
+        async def _feedback_task(session: AsyncSession) -> list[str]:
+            message_model = self._get_message_model()
+
+            interaction_q: Any = (
+                select(interaction_model.feedback.label("feedback_value"))
+                .select_from(interaction_model)
+                .where(interaction_model.feedback.isnot(None))
+            )
+            if needs_project_join:
+                interaction_q = interaction_q.join(project_model, interaction_model.project_id == project_model.id)
+            interaction_q = self._apply_common_filters(interaction_q, interaction_model, project_model, **filter_kwargs)
+
+            message_q: Any = (
+                select(message_model.feedback.label("feedback_value"))
+                .select_from(message_model)
+                .join(interaction_model, message_model.interaction_id == interaction_model.id)
+                .where(message_model.feedback.isnot(None))
+            )
+            if needs_project_join:
+                message_q = message_q.join(project_model, interaction_model.project_id == project_model.id)
+            message_q = self._apply_common_filters(message_q, interaction_model, project_model, **filter_kwargs)
+
+            rows = await session.execute(union(interaction_q, message_q))
+            return [v for (v,) in rows.all()]
+
+        tasks.append(("feedback", _feedback_task))
+
+        # ---- execute tasks ------------------------------------------------
+
+        factory = self._session_factory
+        if factory is not None:
+
+            async def _run(key: str, fn: Any) -> tuple[str, Any]:
+                async with factory() as s:
+                    return key, await fn(s)
+
+            pairs = await asyncio.gather(*(_run(k, fn) for k, fn in tasks))
+            for k, v in pairs:
+                result[k] = v
+        else:
+            for key, fn in tasks:
+                result[key] = await fn(self._session)
+
+        # -- channel_name: fast lookup from the small channel table ----------
+        channel_ids_raw = result.get("channel_id", [])
+        if channel_ids_raw:
+            channel_model = self._get_channel_model()
+            uuid_ids = [UUID(cid) if isinstance(cid, str) else cid for cid in channel_ids_raw]
+            q = (
+                select(channel_model.name)
+                .where(channel_model.id.in_(uuid_ids), channel_model.name.isnot(None))
+                .distinct()
+            )
+            rows = await self._session.execute(q)
+            result["channel_name"] = [v for (v,) in rows.all()]
+        else:
+            result["channel_name"] = []
 
         return result
 
