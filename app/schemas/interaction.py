@@ -56,7 +56,6 @@ class RasaInteractionFilterParams(InteractionFilterParams):
 class InteractionFilterParamsFull(InteractionFilterParams):
     """Filter parameters for unified interaction queries (RASA + LLM)."""
 
-    type: EntityType | None = Field(default=None, description="Filter by entity type (VOICE/CHAT)")
     is_autoban: bool | None = Field(default=None, description="Filter by autoban flag (LLM only)")
     is_autocensor: bool | None = Field(default=None, description="Filter by autocensor flag (LLM only)")
     language: LanguageType | None = Field(default=None, description="Filter by language (RU/UZ)")

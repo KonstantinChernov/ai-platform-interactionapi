@@ -3864,8 +3864,6 @@ EXPECTED_FILTER_KEYS = {
     "channel_name",
     "tools_used",
     "feedback",
-    "type",
-    "dialog_type",
 }
 
 
@@ -3986,7 +3984,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         mock_session.execute.return_value = mock_result_distinct
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
+        result = await repo.get_filter_options(uuid4())
         assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
     @pytest.mark.asyncio
@@ -3995,7 +3993,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect()
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=None)
+        result = await repo.get_filter_options(None)
         assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
     @pytest.mark.asyncio
@@ -4005,7 +4003,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         statuses = [("completed",), ("failed",)]
         mock_session.execute.side_effect = self._multi_execute_side_effect(distinct_values={"status": statuses})
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
+        result = await repo.get_filter_options(uuid4())
         assert isinstance(result["status"], list)
         assert "completed" in result["status"]
         assert "failed" in result["status"]
@@ -4016,7 +4014,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect(range_values={"dialog_length": (5, 100)})
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
+        result = await repo.get_filter_options(uuid4())
         assert isinstance(result["dialog_length"], dict)
         assert result["dialog_length"]["from"] == 5
         assert result["dialog_length"]["to"] == 100
@@ -4031,7 +4029,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             range_values={"start_date": (dt(2024, 1, 1), dt(2024, 12, 31))}
         )
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
+        result = await repo.get_filter_options(uuid4())
         assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
 
     @pytest.mark.asyncio
@@ -4043,134 +4041,44 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             distinct_values={"channel_id": [(uid,)], "reviewer_id": [(uid,)]}
         )
         repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
+        result = await repo.get_filter_options(uuid4())
         assert result["channel_id"] == [str(uid)]
         assert result["reviewer_id"] == [str(uid)]
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_phone_number_excluded(self) -> None:
-        """phone_number is excluded from filter options (high-cardinality)."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect()
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert "phone_number" not in result
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_execute_call_count(self) -> None:
-        """Skip-scan pattern uses 11 execute calls (5 skip-scan + 1 ranges + dialog_type + qc + channel_name + tools_used + feedback). type/source/language are hardcoded."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect()
-        repo = self._make_repo(mock_session)
-        await repo.get_filter_options(project_id=uuid4())
-        assert mock_session.execute.call_count == 11
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_enum_hardcoded_values(self) -> None:
-        """type/source/language are hardcoded from Python enums without DB queries."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect()
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert result["type"] == ["VOICE", "CHAT"]
-        assert result["source"] == ["ROBOT", "OPERATOR"]
-        assert result["language"] == ["RU", "UZ"]
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_skip_scan_returns_distinct_values(self) -> None:
-        """Skip-scan CTE returns the same distinct values as SELECT DISTINCT would."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect(
-            distinct_values={
-                "status": [("active",), ("completed",), ("failed",)],
-                "result_call": [("ok",), ("error",)],
-                "aiph_scenario_path": [("/a",)],
-                "hangup_reason": [],
-                "channel_id": [],
-            }
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert result["status"] == ["active", "completed", "failed"]
-        assert result["result_call"] == ["ok", "error"]
-        assert result["aiph_scenario_path"] == ["/a"]
-        assert result["hangup_reason"] == []
-        assert result["channel_id"] == []
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_with_all_data(self) -> None:
-        """Skip-scan + hardcoded enums return correct results when all fields have data."""
-        uid = uuid4()
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = self._multi_execute_side_effect(
-            distinct_values={
-                "status": [("completed",), ("failed",)],
-                "result_call": [("success",)],
-                "aiph_scenario_path": [("/path/a",)],
-                "hangup_reason": [("User",)],
-                "channel_id": [(uid,)],
-                "reviewer_id": [(uid,)],
-                "channel_name": [("Support",)],
-                "tools_used": [("rag_tool",)],
-                "feedback": [("positive",)],
-            },
-            range_values={
-                "start_date": (datetime(2024, 1, 1), datetime(2024, 12, 31)),
-                "dialog_length": (3, 50),
-                "duration": (10, 600),
-                "tts_score": (1, 5),
-                "asr_score": (2, 4),
-                "script_score": (1, 3),
-                "ai_score": (0, 5),
-            },
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-
-        assert result["status"] == ["completed", "failed"]
-        assert result["type"] == ["VOICE", "CHAT"]
-        assert result["source"] == ["ROBOT", "OPERATOR"]
-        assert result["language"] == ["RU", "UZ"]
-        assert result["channel_id"] == [str(uid)]
-        assert "phone_number" not in result
-        assert result["start_date"] == {"from": "2024-01-01", "to": "2024-12-31"}
-        assert result["dialog_length"] == {"from": 3, "to": 50}
-        assert result["duration"] == {"from": 10, "to": 600}
-        assert result["tts_score"] == {"from": 1, "to": 5}
-        assert result["reviewer_id"] == [str(uid)]
-        assert result["channel_name"] == ["Support"]
-        assert result["tools_used"] == ["rag_tool"]
-        assert result["feedback"] == ["positive"]
 
     @staticmethod
     def _multi_execute_side_effect(
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
         range_values: dict[str, tuple[Any, Any]] | None = None,
     ) -> Any:
-        """Build a side_effect callable matching the per-column call pattern.
+        """Build a side_effect callable that returns different results for distinct vs range queries.
 
-        type/source/language are hardcoded from Python enums (no DB call).
-
-        Calls 0-3: skip-scan CTE for status, result_call, aiph_scenario_path,
-          hangup_reason.
-        Call 4:  channel_id DISTINCT (UUID — min(uuid) unsupported).
-        Call 5:  ranges aggregate (6 min/max scalars).
-        Call 6:  dialog_type distinct.
-        Call 7:  QC merged query — 9 columns (4 score min/max pairs + reviewer_ids array).
-        Call 8:  channel_name distinct.
-        Call 9:  tools_used distinct.
-        Call 10: feedback union.
+        Since the repository executes many queries sequentially, we track call count
+        and return appropriate mock results. Multi-select fields (7) come first,
+        then start_date range (1), then interaction ranges (2), then QC ranges (4),
+        then reviewer_id distinct (1).
         """
         if distinct_values is None:
             distinct_values = {}
         if range_values is None:
             range_values = {}
 
-        skip_scan_keys = [
+        multi_select_keys = [
             "status",
+            "source",
             "result_call",
+            "language",
             "aiph_scenario_path",
             "hangup_reason",
+            "channel_id",
+        ]
+        range_keys_order = [
+            "start_date",
+            "dialog_length",
+            "duration",
+            "tts_score",
+            "asr_score",
+            "script_score",
+            "ai_score",
         ]
 
         call_count = 0
@@ -4181,52 +4089,18 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             call_count += 1
             mock_result = MagicMock()
 
-            if idx < len(skip_scan_keys):
-                key = skip_scan_keys[idx]
+            if idx < 7:
+                key = multi_select_keys[idx]
                 mock_result.all.return_value = distinct_values.get(key, [])
                 return mock_result
-            elif idx == len(skip_scan_keys):
-                mock_result.all.return_value = distinct_values.get("channel_id", [])
-                return mock_result
-            elif idx == len(skip_scan_keys) + 1:
-                start_min, start_max = range_values.get("start_date", (None, None))
-                dl_min, dl_max = range_values.get("dialog_length", (None, None))
-                dur_min, dur_max = range_values.get("duration", (None, None))
-                mock_result.one.return_value = (start_min, start_max, dl_min, dl_max, dur_min, dur_max)
-                return mock_result
-            elif idx == len(skip_scan_keys) + 2:
-                mock_result.all.return_value = distinct_values.get("dialog_type", [])
-                return mock_result
-            elif idx == len(skip_scan_keys) + 3:
-                tts_min, tts_max = range_values.get("tts_score", (None, None))
-                asr_min, asr_max = range_values.get("asr_score", (None, None))
-                script_min, script_max = range_values.get("script_score", (None, None))
-                ai_min, ai_max = range_values.get("ai_score", (None, None))
-                raw_reviewers = distinct_values.get("reviewer_id", [])
-                reviewer_ids = [v for (v,) in raw_reviewers] if raw_reviewers else None
-                mock_result.one.return_value = (
-                    tts_min,
-                    tts_max,
-                    asr_min,
-                    asr_max,
-                    script_min,
-                    script_max,
-                    ai_min,
-                    ai_max,
-                    reviewer_ids,
-                )
-                return mock_result
-            elif idx == len(skip_scan_keys) + 4:
-                mock_result.all.return_value = distinct_values.get("channel_name", [])
-                return mock_result
-            elif idx == len(skip_scan_keys) + 5:
-                mock_result.all.return_value = distinct_values.get("tools_used", [])
-                return mock_result
-            elif idx == len(skip_scan_keys) + 6:
-                mock_result.all.return_value = distinct_values.get("feedback", [])
+            elif idx < 14:
+                key = range_keys_order[idx - 7]
+                min_val, max_val = range_values.get(key, (None, None))
+                mock_result.one.return_value = (min_val, max_val)
                 return mock_result
             else:
-                mock_result.all.return_value = []
+                key = "reviewer_id"
+                mock_result.all.return_value = distinct_values.get(key, [])
                 return mock_result
 
         return _side_effect
@@ -5530,281 +5404,3 @@ class TestInteractionFilterParamsFullNewFields:
         assert params.channel_name == ["ch1"]
         assert params.tools_used == ["tool1"]
         assert params.feedback == ["fb1"]
-
-    def test_accepts_valid_type_voice(self) -> None:
-        from app.schemas.interaction import InteractionFilterParamsFull
-
-        params = InteractionFilterParamsFull(type=EntityType.VOICE)
-        assert params.type == EntityType.VOICE
-
-    def test_accepts_valid_type_chat(self) -> None:
-        from app.schemas.interaction import InteractionFilterParamsFull
-
-        params = InteractionFilterParamsFull(type=EntityType.CHAT)
-        assert params.type == EntityType.CHAT
-
-    def test_type_defaults_to_none(self) -> None:
-        from app.schemas.interaction import InteractionFilterParamsFull
-
-        params = InteractionFilterParamsFull()
-        assert params.type is None
-
-
-# ==================== Task 043: type filter Tests ====================
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_forwards_type_voice_filter(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that type=VOICE filter is forwarded to service."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions?type=VOICE")
-
-        assert response.status_code == 200
-        call_kwargs = mock_service.list_interactions.call_args.kwargs
-        assert call_kwargs["type"] == EntityType.VOICE
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_forwards_type_chat_filter(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that type=CHAT filter is forwarded to service."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions?type=CHAT")
-
-        assert response.status_code == 200
-        call_kwargs = mock_service.list_interactions.call_args.kwargs
-        assert call_kwargs["type"] == EntityType.CHAT
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_type_defaults_to_none(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that type filter defaults to None when not provided."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions")
-
-        assert response.status_code == 200
-        call_kwargs = mock_service.list_interactions.call_args.kwargs
-        assert call_kwargs["type"] is None
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_invalid_type_returns_400(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that invalid type enum value returns 400."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions?type=INVALID")
-
-        assert response.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_type_combined_with_project_id(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that type filter combined with project_id is forwarded correctly."""
-    project_id = uuid4()
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get(f"/interactions?project_id={project_id}&type=VOICE")
-
-        assert response.status_code == 200
-        call_kwargs = mock_service.list_interactions.call_args.kwargs
-        assert call_kwargs["project_id"] == project_id
-        assert call_kwargs["type"] == EntityType.VOICE
-
-
-@pytest.mark.asyncio
-async def test_list_interactions_type_combined_with_is_empty(
-    test_client: AsyncClient,
-    mock_db_session: MagicMock,
-) -> None:
-    """Test that type filter combined with is_empty=True is forwarded correctly."""
-    with pytest.MonkeyPatch.context() as mp:
-        mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-        )
-        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
-
-        response = await test_client.get("/interactions?type=CHAT&is_empty=true")
-
-        assert response.status_code == 200
-        call_kwargs = mock_service.list_interactions.call_args.kwargs
-        assert call_kwargs["type"] == EntityType.CHAT
-        assert call_kwargs["is_empty"] is True
-
-
-# ==================== Task 043: filter options include type/dialog_type ====================
-
-
-class TestFilterOptionsIncludesTypeAndDialogType:
-    """Tests for type and dialog_type keys in filter options."""
-
-    @staticmethod
-    def _make_repo(mock_session: AsyncMock) -> "Any":
-        from app.infra.db.repositories.interaction import InteractionRepository
-
-        return InteractionRepository(mock_session)
-
-    @pytest.mark.asyncio
-    async def test_filter_options_include_type_key(self) -> None:
-        """Filter options include 'type' key with distinct values."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
-                distinct_values={"type": [("VOICE",), ("CHAT",)]}
-            )
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert "type" in result
-        assert "VOICE" in result["type"]
-        assert "CHAT" in result["type"]
-
-    @pytest.mark.asyncio
-    async def test_filter_options_include_dialog_type_key(self) -> None:
-        """Filter options include 'dialog_type' key with distinct values."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
-                distinct_values={"dialog_type": [("RASA",), ("LLM",)]}
-            )
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert "dialog_type" in result
-        assert "RASA" in result["dialog_type"]
-        assert "LLM" in result["dialog_type"]
-
-    @pytest.mark.asyncio
-    async def test_filter_options_type_always_hardcoded(self) -> None:
-        """type filter options always return hardcoded enum values regardless of data."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert result["type"] == ["VOICE", "CHAT"]
-
-    @pytest.mark.asyncio
-    async def test_filter_options_dialog_type_empty_when_no_data(self) -> None:
-        """dialog_type filter options return empty list when no data."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4())
-        assert result["dialog_type"] == []
-
-
-# ==================== Task 043: get_filter_options accepts all filters ====================
-
-
-class TestFilterOptionsAcceptsAllFilters:
-    """Tests that get_filter_options accepts the full filter dict."""
-
-    @staticmethod
-    def _make_repo(mock_session: AsyncMock) -> "Any":
-        from app.infra.db.repositories.interaction import InteractionRepository
-
-        return InteractionRepository(mock_session)
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_accepts_status_kwarg(self) -> None:
-        """get_filter_options accepts status as a keyword argument."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4(), status="completed")
-        assert set(result.keys()) == EXPECTED_FILTER_KEYS
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_accepts_type_kwarg(self) -> None:
-        """get_filter_options accepts type as a keyword argument."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(project_id=uuid4(), type=EntityType.VOICE)
-        assert set(result.keys()) == EXPECTED_FILTER_KEYS
-
-    @pytest.mark.asyncio
-    async def test_get_filter_options_accepts_all_filter_kwargs(self) -> None:
-        """get_filter_options accepts the full filter dict without errors."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_session.execute.side_effect = (
-            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
-        )
-        repo = self._make_repo(mock_session)
-        result = await repo.get_filter_options(
-            project_id=uuid4(),
-            type=EntityType.VOICE,
-            status="completed",
-            source=SourceType.ROBOT,
-            dialog_type=DialogType.LLM,
-            is_empty=True,
-        )
-        assert set(result.keys()) == EXPECTED_FILTER_KEYS

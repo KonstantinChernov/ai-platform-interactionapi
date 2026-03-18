@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import CrmType, DialogType, EntityType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.models.enums import CrmType, DialogType, LanguageType, SourceType, SpeakerRole
 from app.infra.db.repositories.interaction import InteractionRepository
 from app.schemas.channel import ChannelResponse
 from app.schemas.interaction import (
@@ -48,15 +48,17 @@ class InteractionService:
             raise InteractionNotFoundError(interaction_id)
         return self._to_detail_response(interaction)
 
-    async def get_filter_options(self, **filter_kwargs: Any) -> dict[str, Any]:
-        """Fetch available filter option values, scoped by all active filters."""
-        return await self._repo.get_filter_options(**filter_kwargs)
+    async def get_filter_options(
+        self,
+        project_id: UUID | None,
+    ) -> dict[str, Any]:
+        """Fetch available filter option values, scoped by project_id when provided."""
+        return await self._repo.get_filter_options(project_id)
 
     async def list_interactions(
         self,
         offset: int = 0,
         limit: int = 20,
-        type: EntityType | None = None,
         dialog_type: DialogType | None = None,
         project_id: UUID | None = None,
         channel_id: UUID | None = None,
@@ -89,7 +91,6 @@ class InteractionService:
     ) -> InteractionListResponse:
         """Get paginated list of all interactions (RASA + LLM) with optional filters."""
         filter_kwargs: dict[str, Any] = {
-            "type": type,
             "dialog_type": dialog_type,
             "project_id": project_id,
             "channel_id": channel_id,
@@ -122,7 +123,7 @@ class InteractionService:
         }
         interactions = await self._repo.get_list(offset=offset, limit=limit, **filter_kwargs)
         total = await self._repo.get_total_count(**filter_kwargs)
-        filter_options = await self.get_filter_options(**filter_kwargs)
+        filter_options = await self.get_filter_options(project_id)
         stats = await self._repo.get_interaction_stats([i.id for i in interactions])
         return InteractionListResponse(
             items=[self._to_short_response(i, stats.get(i.id, {})) for i in interactions],
