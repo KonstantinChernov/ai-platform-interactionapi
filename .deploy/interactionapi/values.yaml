@@ -13,9 +13,14 @@ service:
 ingress:
   enabled: true
   className: "nginx-main"
-  annotations: {}
+
+  tls:
+    - hosts:
+        - interactionapi.ai-test.tbcuz.loc
+      secretName: interactionapi-tls
+
   hosts:
-    - host: "interactionapi.ai-test.tbcuz.loc"
+    - host: interactionapi.ai-test.tbcuz.loc
       paths:
         - path: /
           pathType: Prefix
