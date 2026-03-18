@@ -18,7 +18,9 @@ class InteractionFilterParams(BaseModel):
     channel_id: UUID | None = Field(default=None, description="Filter by channel ID")
     start_date: datetime | None = Field(default=None, description="Filter by start_time >= start_date")
     end_date: datetime | None = Field(default=None, description="Filter by start_time <= end_date")
-    phone_number: str | None = Field(default=None, max_length=50, description="Filter by phone number (exact match)")
+    phone_number: str | None = Field(
+        default=None, max_length=50, description="Filter by phone number (partial freetext search, case-insensitive)"
+    )
     status: str | None = Field(default=None, max_length=50, description="Filter by status")
     source: SourceType | None = Field(default=None, description="Filter by source (ROBOT/OPERATOR)")
     result_call: list[str] | None = Field(default=None, description="Filter by result_call (multi-select, exact match)")
@@ -56,6 +58,7 @@ class RasaInteractionFilterParams(InteractionFilterParams):
 class InteractionFilterParamsFull(InteractionFilterParams):
     """Filter parameters for unified interaction queries (RASA + LLM)."""
 
+    type: EntityType | None = Field(default=None, description="Filter by entity type (VOICE/CHAT)")
     is_autoban: bool | None = Field(default=None, description="Filter by autoban flag (LLM only)")
     is_autocensor: bool | None = Field(default=None, description="Filter by autocensor flag (LLM only)")
     language: LanguageType | None = Field(default=None, description="Filter by language (RU/UZ)")

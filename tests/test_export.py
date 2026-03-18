@@ -1075,3 +1075,99 @@ async def test_export_dialogs_all_filters_including_new_ones(
         assert kw["channel_name"] == ["support"]
         assert kw["tools_used"] == ["rag_tool"]
         assert kw["feedback"] == ["positive"]
+
+
+# ==================== type filter on export Tests ====================
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_with_type_voice(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that export endpoint accepts type=VOICE and forwards to service."""
+    from app.infra.db.models.enums import EntityType
+
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?type=VOICE")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["type"] == EntityType.VOICE
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_with_type_chat(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that export endpoint accepts type=CHAT and forwards to service."""
+    from app.infra.db.models.enums import EntityType
+
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?type=CHAT")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["type"] == EntityType.CHAT
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_type_defaults_to_none(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that type defaults to None when not provided on export."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["type"] is None
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_invalid_type_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Test that export endpoint returns 400 for invalid type enum."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?type=INVALID")
+
+        assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_export_service_forwards_type_to_repo() -> None:
+    """Test that ExportService forwards the type param to repository."""
+    from app.infra.db.models.enums import EntityType
+    from app.services.export import ExportService
+
+    mock_session = AsyncMock(spec=AsyncSession)
+    service = ExportService(mock_session)
+
+    mock_repo = AsyncMock()
+    mock_repo.get_for_export.return_value = []
+    service._repo = mock_repo
+
+    await service.export_dialogs_xlsx(type=EntityType.VOICE)
+
+    call_kwargs = mock_repo.get_for_export.call_args.kwargs
+    assert call_kwargs["type"] == EntityType.VOICE
