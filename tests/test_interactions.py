@@ -2095,7 +2095,6 @@ class TestInteractionServiceMessageContentSearch:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(message_content_search="hello world")
@@ -2114,7 +2113,6 @@ class TestInteractionServiceMessageContentSearch:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(message_content_search="test query")
@@ -2133,7 +2131,6 @@ class TestInteractionServiceMessageContentSearch:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions()
@@ -3338,7 +3335,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(aiph_scenario_path="/scenario/test")
@@ -3356,7 +3352,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(hangup_reason="User")
@@ -3374,7 +3369,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(dialog_length_min=5, dialog_length_max=20)
@@ -3396,7 +3390,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(result_call=["success", "failure"])
@@ -3414,7 +3407,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions(tts_score=[3], asr_score=[1, 2], script_score=[2], ai_score=[1, 3])
@@ -3435,7 +3427,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         rid = uuid4()
@@ -3454,7 +3445,6 @@ class TestRasaFilterServiceForwarding:
         mock_repo = AsyncMock()
         mock_repo.get_list.return_value = []
         mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
         service._repo = mock_repo
 
         await service.list_interactions()
@@ -3469,46 +3459,6 @@ class TestRasaFilterServiceForwarding:
         assert list_kw["script_score"] is None
         assert list_kw["ai_score"] is None
         assert list_kw["reviewer_id"] is None
-
-    @pytest.mark.asyncio
-    async def test_service_forwards_filters_to_get_filter_options(self) -> None:
-        """Service.list_interactions passes all filter kwargs to get_filter_options."""
-        from app.services.interaction import InteractionService
-
-        mock_session = AsyncMock(spec=AsyncSession)
-        service = InteractionService(mock_session)
-        mock_repo = AsyncMock()
-        mock_repo.get_list.return_value = []
-        mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
-        service._repo = mock_repo
-
-        pid = uuid4()
-        await service.list_interactions(project_id=pid, status="completed", language=LanguageType.RU)
-
-        fo_kw = mock_repo.get_filter_options.call_args.kwargs
-        assert fo_kw["project_id"] == pid
-        assert fo_kw["status"] == "completed"
-        assert fo_kw["language"] == LanguageType.RU
-
-    @pytest.mark.asyncio
-    async def test_service_get_filter_options_no_filters(self) -> None:
-        """Service.list_interactions passes default None filters to get_filter_options."""
-        from app.services.interaction import InteractionService
-
-        mock_session = AsyncMock(spec=AsyncSession)
-        service = InteractionService(mock_session)
-        mock_repo = AsyncMock()
-        mock_repo.get_list.return_value = []
-        mock_repo.get_total_count.return_value = 0
-        mock_repo.get_filter_options.return_value = {}
-        service._repo = mock_repo
-
-        await service.list_interactions()
-
-        fo_kw = mock_repo.get_filter_options.call_args.kwargs
-        assert fo_kw["project_id"] is None
-        assert fo_kw["status"] is None
 
 
 class TestRasaFilterAPIEndpoint:
@@ -3863,23 +3813,17 @@ class TestRasaFilterSchemaValidation:
 # ==================== InteractionListResponse filter field Tests (Task 038) ====================
 
 
-class TestInteractionListResponseFilterField:
-    """Tests for the filter field in InteractionListResponse."""
+class TestInteractionListResponseNoFilterField:
+    """Tests that InteractionListResponse no longer contains a filter field."""
 
-    def test_filter_field_defaults_to_none(self) -> None:
+    def test_no_filter_field_in_schema(self) -> None:
         resp = InteractionListResponse(items=[], total=0, offset=0, limit=20)
-        assert resp.filter is None
-
-    def test_filter_field_accepts_dict(self) -> None:
-        opts = {"start_date": {"from": "2024-01-01", "to": "2024-12-31"}, "status": ["completed"]}
-        resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=opts)
-        assert resp.filter == opts
-
-    def test_filter_field_serialized_in_json(self) -> None:
-        opts = {"status": ["completed", "failed"]}
-        resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=opts)
         dumped = resp.model_dump(mode="json")
-        assert dumped["filter"] == opts
+        assert "filter" not in dumped
+
+    def test_response_only_has_items_total_offset_limit(self) -> None:
+        resp = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+        assert set(resp.model_dump().keys()) == {"items", "total", "offset", "limit"}
 
 
 # ==================== Hardcoded filter options Tests (Task 038) ====================
@@ -3908,13 +3852,12 @@ EXPECTED_FILTER_KEYS = {
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_always_populated(
+async def test_list_interactions_response_has_no_filter_field(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that filter is always populated in the list response with all hardcoded keys."""
-    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
-    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
+    """List response must NOT contain a 'filter' key; filters are on /filter-options."""
+    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20)
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
         mock_service.list_interactions.return_value = list_resp
@@ -3924,59 +3867,94 @@ async def test_list_interactions_filter_always_populated(
 
     assert response.status_code == 200
     data = response.json()
-    assert data["filter"] is not None
-    assert set(data["filter"].keys()) == EXPECTED_FILTER_KEYS
+    assert "filter" not in data
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_populated_without_project_id(
+async def test_filter_options_endpoint_returns_all_keys(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that filter is returned even when project_id is not provided (global scope)."""
+    """GET /interactions/filter-options returns all expected filter keys."""
     filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
-    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = list_resp
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions")
+        response = await test_client.get("/interactions/filter-options")
 
     assert response.status_code == 200
     data = response.json()
-    assert data["filter"] is not None
+    assert set(data.keys()) == EXPECTED_FILTER_KEYS
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_populated_with_project_id(
+async def test_filter_options_endpoint_without_project_id(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that filter values are correctly scoped when project_id is provided."""
+    """GET /interactions/filter-options works without project_id (global scope)."""
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/filter-options")
+
+    assert response.status_code == 200
+    assert response.json() is not None
+
+
+@pytest.mark.asyncio
+async def test_filter_options_endpoint_with_project_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """GET /interactions/filter-options scoped by project_id returns correct values."""
     project_id = uuid4()
     filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
     filter_opts["status"] = ["completed", "failed"]
-    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = list_resp
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get(f"/interactions?project_id={project_id}")
+        response = await test_client.get(f"/interactions/filter-options?project_id={project_id}")
 
     assert response.status_code == 200
     data = response.json()
-    assert data["filter"] is not None
-    assert data["filter"]["status"] == ["completed", "failed"]
+    assert data["status"] == ["completed", "failed"]
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_range_format_for_integer_and_datetime(
+async def test_filter_options_endpoint_forwards_filters_to_service(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that integer and datetime filter options are returned as from/to ranges."""
+    """GET /interactions/filter-options forwards query params to service.get_filter_options."""
+    project_id = uuid4()
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        await test_client.get(f"/interactions/filter-options?project_id={project_id}&status=completed&language=RU")
+
+    kw = mock_service.get_filter_options.call_args.kwargs
+    assert kw["project_id"] == project_id
+    assert kw["status"] == "completed"
+    assert kw["language"] == LanguageType.RU
+
+
+@pytest.mark.asyncio
+async def test_filter_options_endpoint_range_format(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """GET /interactions/filter-options returns from/to dicts for range fields."""
     filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
     filter_opts["start_date"] = {"from": "2024-01-01", "to": "2024-12-31"}
     filter_opts["dialog_length"] = {"from": 0, "to": 100}
@@ -3985,20 +3963,19 @@ async def test_list_interactions_filter_range_format_for_integer_and_datetime(
     filter_opts["asr_score"] = {"from": 1.0, "to": 3.0}
     filter_opts["script_score"] = {"from": 1.0, "to": 3.0}
     filter_opts["ai_score"] = {"from": 1.0, "to": 3.0}
-    list_resp = InteractionListResponse(items=[], total=0, offset=0, limit=20, filter=filter_opts)
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = list_resp
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions")
+        response = await test_client.get("/interactions/filter-options")
 
     assert response.status_code == 200
     data = response.json()
     for key in ("start_date", "dialog_length", "duration", "tts_score", "asr_score", "script_score", "ai_score"):
-        assert isinstance(data["filter"][key], dict), f"{key} should be a range dict"
-        assert "from" in data["filter"][key]
-        assert "to" in data["filter"][key]
+        assert isinstance(data[key], dict), f"{key} should be a range dict"
+        assert "from" in data[key]
+        assert "to" in data[key]
 
 
 # ==================== Repository get_filter_options Tests (Task 038) ====================
@@ -4113,35 +4090,39 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
         range_values: dict[str, tuple[Any, Any]] | None = None,
     ) -> Any:
-        """Build a side_effect callable that returns different results for distinct vs range queries.
+        """Build a side_effect callable matching the new task order.
 
-        Since the repository executes many queries sequentially, we track call count
-        and return appropriate mock results. Multi-select fields (7) come first,
-        then start_date range (1), then interaction ranges (2), then QC ranges (4),
-        then reviewer_id distinct (1).
+        Task order (sequential, no session_factory):
+        0-4: skip-scan distinct (status, result_call, aiph_scenario_path, hangup_reason, channel_id)
+        5: start_date range (min/max)
+        6-7: interaction ranges (dialog_length, duration)
+        8-11: QC score ranges (tts_score, asr_score, script_score, ai_score)
+        12: reviewer_id distinct
+        13: tools_used distinct
+        14: feedback union
+        (source & language are hardcoded, no DB call)
         """
         if distinct_values is None:
             distinct_values = {}
         if range_values is None:
             range_values = {}
 
-        multi_select_keys = [
-            "status",
-            "source",
-            "result_call",
-            "language",
-            "aiph_scenario_path",
-            "hangup_reason",
-            "channel_id",
-        ]
-        range_keys_order = [
-            "start_date",
-            "dialog_length",
-            "duration",
-            "tts_score",
-            "asr_score",
-            "script_score",
-            "ai_score",
+        task_specs: list[tuple[str, str]] = [
+            ("status", "distinct"),
+            ("result_call", "distinct"),
+            ("aiph_scenario_path", "distinct"),
+            ("hangup_reason", "distinct"),
+            ("channel_id", "distinct"),
+            ("start_date", "range"),
+            ("dialog_length", "range"),
+            ("duration", "range"),
+            ("tts_score", "range"),
+            ("asr_score", "range"),
+            ("script_score", "range"),
+            ("ai_score", "range"),
+            ("reviewer_id", "distinct"),
+            ("tools_used", "distinct"),
+            ("feedback", "distinct"),
         ]
 
         call_count = 0
@@ -4152,19 +4133,18 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             call_count += 1
             mock_result = MagicMock()
 
-            if idx < 7:
-                key = multi_select_keys[idx]
-                mock_result.all.return_value = distinct_values.get(key, [])
-                return mock_result
-            elif idx < 14:
-                key = range_keys_order[idx - 7]
+            if idx < len(task_specs):
+                key, kind = task_specs[idx]
+            else:
+                key, kind = "unknown", "distinct"
+
+            if kind == "range":
                 min_val, max_val = range_values.get(key, (None, None))
                 mock_result.one.return_value = (min_val, max_val)
-                return mock_result
             else:
-                key = "reviewer_id"
                 mock_result.all.return_value = distinct_values.get(key, [])
-                return mock_result
+
+            return mock_result
 
         return _side_effect
 
@@ -4876,113 +4856,92 @@ async def test_get_interaction_detail_channel_null_when_no_channel(
         assert data["channel"] is None
 
 
-# ==================== Filter Options: channel_name, tools_used, feedback Tests ====================
+# ==================== Filter Options endpoint: channel_name, tools_used, feedback Tests ====================
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_options_include_channel_name(
+async def test_filter_options_endpoint_include_channel_name(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that filter options include channel_name with distinct values."""
+    """GET /interactions/filter-options includes channel_name with distinct values."""
+    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["channel_name"] = ["Main Channel", "Test Channel"]
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-            filter={"channel_name": ["Main Channel", "Test Channel"], "tools_used": [], "feedback": []},
-        )
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions")
+        response = await test_client.get("/interactions/filter-options")
         data = response.json()
 
         assert response.status_code == 200
-        assert "channel_name" in data["filter"]
-        assert "Main Channel" in data["filter"]["channel_name"]
-        assert "Test Channel" in data["filter"]["channel_name"]
+        assert "channel_name" in data
+        assert "Main Channel" in data["channel_name"]
+        assert "Test Channel" in data["channel_name"]
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_options_include_tools_used(
+async def test_filter_options_endpoint_include_tools_used(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that filter options include tools_used with distinct unnested values."""
+    """GET /interactions/filter-options includes tools_used with distinct unnested values."""
+    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["tools_used"] = ["calculator", "search", "api_call"]
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-            filter={"channel_name": [], "tools_used": ["calculator", "search", "api_call"], "feedback": []},
-        )
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions")
+        response = await test_client.get("/interactions/filter-options")
         data = response.json()
 
         assert response.status_code == 200
-        assert "tools_used" in data["filter"]
-        assert set(data["filter"]["tools_used"]) == {"calculator", "search", "api_call"}
+        assert "tools_used" in data
+        assert set(data["tools_used"]) == {"calculator", "search", "api_call"}
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_options_include_feedback(
+async def test_filter_options_endpoint_include_feedback(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that filter options include feedback with distinct values from both sources."""
+    """GET /interactions/filter-options includes feedback with distinct values."""
+    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["feedback"] = ["Unclear answer", "Helpful", "Wrong info"]
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-            filter={
-                "channel_name": [],
-                "tools_used": [],
-                "feedback": ["Unclear answer", "Helpful", "Wrong info"],
-            },
-        )
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions")
+        response = await test_client.get("/interactions/filter-options")
         data = response.json()
 
         assert response.status_code == 200
-        assert "feedback" in data["filter"]
-        assert set(data["filter"]["feedback"]) == {"Unclear answer", "Helpful", "Wrong info"}
+        assert "feedback" in data
+        assert set(data["feedback"]) == {"Unclear answer", "Helpful", "Wrong info"}
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_filter_options_empty_when_no_data(
+async def test_filter_options_endpoint_empty_when_no_data(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
 ) -> None:
-    """Test that new filter options are empty lists when no relevant data exists."""
+    """GET /interactions/filter-options returns empty lists when no relevant data exists."""
+    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.list_interactions.return_value = InteractionListResponse(
-            items=[],
-            total=0,
-            offset=0,
-            limit=20,
-            filter={"channel_name": [], "tools_used": [], "feedback": []},
-        )
+        mock_service.get_filter_options.return_value = filter_opts
         mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
 
-        response = await test_client.get("/interactions")
+        response = await test_client.get("/interactions/filter-options")
         data = response.json()
 
         assert response.status_code == 200
-        assert data["filter"]["channel_name"] == []
-        assert data["filter"]["tools_used"] == []
-        assert data["filter"]["feedback"] == []
+        assert data["channel_name"] == []
+        assert data["tools_used"] == []
+        assert data["feedback"] == []
 
 
 # ==================== Service-level Tests for _compute_message_stats ====================
