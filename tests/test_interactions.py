@@ -4865,7 +4865,7 @@ async def test_filter_options_endpoint_include_channel_name(
     mock_db_session: MagicMock,
 ) -> None:
     """GET /interactions/filter-options includes channel_name with distinct values."""
-    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
     filter_opts["channel_name"] = ["Main Channel", "Test Channel"]
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -4887,7 +4887,7 @@ async def test_filter_options_endpoint_include_tools_used(
     mock_db_session: MagicMock,
 ) -> None:
     """GET /interactions/filter-options includes tools_used with distinct unnested values."""
-    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
     filter_opts["tools_used"] = ["calculator", "search", "api_call"]
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -4908,7 +4908,7 @@ async def test_filter_options_endpoint_include_feedback(
     mock_db_session: MagicMock,
 ) -> None:
     """GET /interactions/filter-options includes feedback with distinct values."""
-    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
     filter_opts["feedback"] = ["Unclear answer", "Helpful", "Wrong info"]
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
@@ -4929,7 +4929,7 @@ async def test_filter_options_endpoint_empty_when_no_data(
     mock_db_session: MagicMock,
 ) -> None:
     """GET /interactions/filter-options returns empty lists when no relevant data exists."""
-    filter_opts = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
         mock_service.get_filter_options.return_value = filter_opts
