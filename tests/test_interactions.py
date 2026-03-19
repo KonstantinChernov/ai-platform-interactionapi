@@ -4056,11 +4056,13 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         uid = uuid4()
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect(
-            distinct_values={"channel_id": [(uid,)], "reviewer_id": [(uid,)]}
+            distinct_values={"reviewer_id": [(uid,)]},
+            channel_rows=[(uid, "test-channel")],
         )
         repo = self._make_repo(mock_session)
         result = await repo.get_filter_options(project_id=uuid4())
         assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == ["test-channel"]
         assert result["reviewer_id"] == [str(uid)]
 
     @pytest.mark.asyncio
@@ -4090,30 +4092,33 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
     def _multi_execute_side_effect(
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
         range_values: dict[str, tuple[Any, Any]] | None = None,
+        channel_rows: list[tuple[Any, str | None]] | None = None,
     ) -> Any:
-        """Build a side_effect callable matching the new task order.
+        """Build a side_effect callable matching the task order.
 
         Task order (sequential, no session_factory):
-        0-4: skip-scan distinct (status, result_call, aiph_scenario_path, hangup_reason, channel_id)
-        5: start_date range (min/max)
-        6-7: interaction ranges (dialog_length, duration)
-        8-11: QC score ranges (tts_score, asr_score, script_score, ai_score)
-        12: reviewer_id distinct
-        13: tools_used distinct
-        14: feedback union
+        0-3: skip-scan distinct (status, result_call, aiph_scenario_path, hangup_reason)
+        4: start_date range (min/max)
+        5-6: interaction ranges (dialog_length, duration)
+        7-10: QC score ranges (tts_score, asr_score, script_score, ai_score)
+        11: reviewer_id distinct
+        12: tools_used distinct
+        13: feedback union
+        14: channel task (EXISTS on channel table)
         (source & language are hardcoded, no DB call)
         """
         if distinct_values is None:
             distinct_values = {}
         if range_values is None:
             range_values = {}
+        if channel_rows is None:
+            channel_rows = []
 
         task_specs: list[tuple[str, str]] = [
             ("status", "distinct"),
             ("result_call", "distinct"),
             ("aiph_scenario_path", "distinct"),
             ("hangup_reason", "distinct"),
-            ("channel_id", "distinct"),
             ("start_date", "range"),
             ("dialog_length", "range"),
             ("duration", "range"),
@@ -4124,6 +4129,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             ("reviewer_id", "distinct"),
             ("tools_used", "distinct"),
             ("feedback", "distinct"),
+            ("channel", "channel"),
         ]
 
         call_count = 0
@@ -4142,6 +4148,8 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             if kind == "range":
                 min_val, max_val = range_values.get(key, (None, None))
                 mock_result.one.return_value = (min_val, max_val)
+            elif kind == "channel":
+                mock_result.all.return_value = channel_rows
             else:
                 mock_result.all.return_value = distinct_values.get(key, [])
 
@@ -5912,3 +5920,322 @@ class TestExportDialogsFilterParamsTypeField:
 
         with pytest.raises(ValidationError):
             ExportDialogsFilterParams(type="INVALID")  # type: ignore[arg-type]
+
+
+# ==================== Task 050: auto-correlation fix in _apply_common_filters ====================
+
+
+class TestApplyCommonFiltersCorrelate:
+    """Verify exists() subqueries use .correlate(model) so they compile
+    even when message_model / channel_model are already in the outer FROM.
+
+    The bug: _feedback_task builds `message_q` with message_model in the
+    outer FROM, then _apply_common_filters adds exists() subqueries that
+    reference message_model.  Without explicit .correlate(model), SQLAlchemy
+    auto-correlates *both* tables out of the EXISTS subquery, leaving zero
+    FROM clauses → InvalidRequestError.
+    """
+
+    @staticmethod
+    def _make_repo() -> "Any":
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(AsyncMock(spec=AsyncSession))
+
+    @staticmethod
+    def _compile_query(query: Any) -> str:
+        """Compile a SQLAlchemy query to a string using the PostgreSQL dialect.
+        Raises if the query is invalid (e.g. zero FROM clauses).
+        """
+        from sqlalchemy.dialects import postgresql
+
+        return str(
+            query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})  # type: ignore[no-untyped-call]
+        )
+
+    def test_message_content_search_with_message_model_in_outer_from(self) -> None:
+        """exists() for message_content_search compiles when message_model is in outer FROM."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.message import Message
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = (
+            select(Message.feedback.label("feedback_value"))
+            .select_from(Message)
+            .join(Interaction, Message.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, message_content_search="hello")
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql
+        assert "message" in sql.lower()
+
+    def test_feedback_filter_with_message_model_in_outer_from(self) -> None:
+        """exists() for feedback compiles when message_model is in outer FROM."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.message import Message
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = (
+            select(Message.feedback.label("feedback_value"))
+            .select_from(Message)
+            .join(Interaction, Message.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, feedback=["positive"])
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql
+
+    def test_channel_name_filter_with_channel_model_in_outer_from(self) -> None:
+        """exists() for channel_name compiles when channel_model is in outer FROM."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.channel import Channel
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = (
+            select(Channel.name.label("chan"))
+            .select_from(Channel)
+            .join(Interaction, Channel.id == Interaction.channel_id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, channel_name=["web"])
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql
+        assert "channel" in sql.lower()
+
+    def test_all_three_filters_combined_with_message_model_in_outer_from(self) -> None:
+        """All three exists() filters compile when message_model is in outer FROM."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.message import Message
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = (
+            select(Message.feedback.label("feedback_value"))
+            .select_from(Message)
+            .join(Interaction, Message.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(
+            query,
+            Interaction,
+            Project,
+            message_content_search="hello",
+            feedback=["positive"],
+            channel_name=["web"],
+        )
+        sql = self._compile_query(result_query)
+        assert sql.count("EXISTS") == 3
+
+    def test_filters_still_work_when_message_model_not_in_outer_from(self) -> None:
+        """exists() filters are a no-op regression: work fine when only interaction_model is in FROM."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(
+            query,
+            Interaction,
+            Project,
+            message_content_search="test",
+            feedback=["negative"],
+            channel_name=["phone"],
+        )
+        sql = self._compile_query(result_query)
+        assert sql.count("EXISTS") == 3
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_message_content_search_no_error(self) -> None:
+        """get_filter_options with message_content_search does not raise auto-correlation error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(message_content_search="hello")
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_feedback_no_error(self) -> None:
+        """get_filter_options with feedback filter does not raise auto-correlation error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(feedback=["positive"])
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_channel_name_no_error(self) -> None:
+        """get_filter_options with channel_name filter does not raise auto-correlation error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(channel_name=["web"])
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_all_correlate_filters_no_error(self) -> None:
+        """get_filter_options with all three correlate-affected filters does not error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(
+            message_content_search="hello",
+            feedback=["positive"],
+            channel_name=["web"],
+        )
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+
+# ==================== Channel EXISTS filter-options Tests (Task 051) ====================
+
+
+class TestFilterOptionsChannelExistsLookup:
+    """Tests for channel_id/channel_name via EXISTS on channel table."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> "Any":
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @pytest.mark.asyncio
+    async def test_channel_task_returns_both_ids_and_names(self) -> None:
+        """Channel task returns both channel_id and channel_name lists."""
+        uid1, uid2 = uuid4(), uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid1, "Sales"), (uid2, "Support")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert set(result["channel_id"]) == {str(uid1), str(uid2)}
+        assert set(result["channel_name"]) == {"Sales", "Support"}
+
+    @pytest.mark.asyncio
+    async def test_channel_task_empty_when_no_matching_interactions(self) -> None:
+        """Both channel_id and channel_name are empty when no channels match."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert result["channel_id"] == []
+        assert result["channel_name"] == []
+
+    @pytest.mark.asyncio
+    async def test_channel_task_ids_are_stringified_uuids(self) -> None:
+        """Channel IDs are converted to strings."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, "Channel A")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert result["channel_id"] == [str(uid)]
+
+    @pytest.mark.asyncio
+    async def test_channel_task_result_keys_present(self) -> None:
+        """Result contains both channel_id and channel_name keys."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert "channel_id" in result
+        assert "channel_name" in result
+
+    @pytest.mark.asyncio
+    async def test_channel_names_match_returned_ids(self) -> None:
+        """channel_name list corresponds to returned channel_id values."""
+        uid1, uid2 = uuid4(), uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid1, "Alpha"), (uid2, "Beta")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert len(result["channel_id"]) == 2
+        assert len(result["channel_name"]) == 2
+        assert result["channel_id"] == [str(uid1), str(uid2)]
+        assert result["channel_name"] == ["Alpha", "Beta"]
+
+    @pytest.mark.asyncio
+    async def test_channel_task_with_project_filter(self) -> None:
+        """Channel task works with project_id filter applied."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, "Filtered Channel")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(project_id=uuid4())
+        assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == ["Filtered Channel"]
+
+    @pytest.mark.asyncio
+    async def test_channel_task_with_dialog_type_filter(self) -> None:
+        """Channel task works with dialog_type filter (triggers project join)."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, "LLM Channel")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(dialog_type=DialogType.LLM)
+        assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == ["LLM Channel"]
+
+    @pytest.mark.asyncio
+    async def test_channel_null_name_excluded_from_channel_names(self) -> None:
+        """Channel rows with None name still contribute to channel_id but not channel_name."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, None)],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == []
