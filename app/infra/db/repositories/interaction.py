@@ -522,8 +522,8 @@ class InteractionRepository:
         * Hardcoded enum values for ``source`` and ``language`` (no DB hit).
         * Recursive CTE skip-scan for low-cardinality DISTINCT columns.
         * Project JOIN skipped when ``dialog_type`` is not filtered.
-        * ``channel_name`` resolved from the small ``channel`` table using
-          already-computed ``channel_id`` values instead of a full interaction scan.
+        * ``channel_id`` and ``channel_name`` resolved via EXISTS on the small
+          ``channel`` table (~9 rows) instead of a skip-scan on ``interaction``.
         * All independent sub-queries run concurrently when a session factory
           is available.
         """
@@ -544,7 +544,6 @@ class InteractionRepository:
             ("result_call", interaction_model.result_call),
             ("aiph_scenario_path", interaction_model.aiph_scenario_path),
             ("hangup_reason", interaction_model.hangup_reason),
-            ("channel_id", interaction_model.channel_id),
         ]
 
         tasks: list[tuple[str, Any]] = []
@@ -667,6 +666,29 @@ class InteractionRepository:
 
         tasks.append(("feedback", _feedback_task))
 
+        # -- channel_id + channel_name via EXISTS on the small channel table --
+
+        async def _channel_task(session: AsyncSession) -> tuple[list[str], list[str]]:
+            channel_model = self._get_channel_model()
+
+            exists_q: Any = select(literal(1)).select_from(interaction_model)
+            if needs_project_join:
+                exists_q = exists_q.join(project_model, interaction_model.project_id == project_model.id)
+            exists_q = self._apply_common_filters(exists_q, interaction_model, project_model, **filter_kwargs)
+            exists_q = exists_q.where(interaction_model.channel_id == channel_model.id).correlate(channel_model)
+
+            q: Any = select(channel_model.id, channel_model.name).where(exists_q.exists())
+            rows = await session.execute(q)
+            channel_ids: list[str] = []
+            channel_names: list[str] = []
+            for cid, cname in rows.all():
+                channel_ids.append(str(cid))
+                if cname is not None:
+                    channel_names.append(cname)
+            return channel_ids, channel_names
+
+        tasks.append(("channel", _channel_task))
+
         # ---- execute tasks ------------------------------------------------
 
         factory = self._session_factory
@@ -683,20 +705,10 @@ class InteractionRepository:
             for key, fn in tasks:
                 result[key] = await fn(self._session)
 
-        # -- channel_name: fast lookup from the small channel table ----------
-        channel_ids_raw = result.get("channel_id", [])
-        if channel_ids_raw:
-            channel_model = self._get_channel_model()
-            uuid_ids = [UUID(cid) if isinstance(cid, str) else cid for cid in channel_ids_raw]
-            q = (
-                select(channel_model.name)
-                .where(channel_model.id.in_(uuid_ids), channel_model.name.isnot(None))
-                .distinct()
-            )
-            rows = await self._session.execute(q)
-            result["channel_name"] = [v for (v,) in rows.all()]
-        else:
-            result["channel_name"] = []
+        # -- unpack channel task result into separate keys -------------------
+        channel_data = result.pop("channel", ([], []))
+        result["channel_id"] = channel_data[0]
+        result["channel_name"] = channel_data[1]
 
         return result
 
