@@ -4056,11 +4056,13 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         uid = uuid4()
         mock_session = AsyncMock(spec=AsyncSession)
         mock_session.execute.side_effect = self._multi_execute_side_effect(
-            distinct_values={"channel_id": [(uid,)], "reviewer_id": [(uid,)]}
+            distinct_values={"reviewer_id": [(uid,)]},
+            channel_rows=[(uid, "test-channel")],
         )
         repo = self._make_repo(mock_session)
         result = await repo.get_filter_options(project_id=uuid4())
         assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == ["test-channel"]
         assert result["reviewer_id"] == [str(uid)]
 
     @pytest.mark.asyncio
@@ -4090,30 +4092,33 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
     def _multi_execute_side_effect(
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
         range_values: dict[str, tuple[Any, Any]] | None = None,
+        channel_rows: list[tuple[Any, str | None]] | None = None,
     ) -> Any:
-        """Build a side_effect callable matching the new task order.
+        """Build a side_effect callable matching the task order.
 
         Task order (sequential, no session_factory):
-        0-4: skip-scan distinct (status, result_call, aiph_scenario_path, hangup_reason, channel_id)
-        5: start_date range (min/max)
-        6-7: interaction ranges (dialog_length, duration)
-        8-11: QC score ranges (tts_score, asr_score, script_score, ai_score)
-        12: reviewer_id distinct
-        13: tools_used distinct
-        14: feedback union
+        0-3: skip-scan distinct (status, result_call, aiph_scenario_path, hangup_reason)
+        4: start_date range (min/max)
+        5-6: interaction ranges (dialog_length, duration)
+        7-10: QC score ranges (tts_score, asr_score, script_score, ai_score)
+        11: reviewer_id distinct
+        12: tools_used distinct
+        13: feedback union
+        14: channel task (EXISTS on channel table)
         (source & language are hardcoded, no DB call)
         """
         if distinct_values is None:
             distinct_values = {}
         if range_values is None:
             range_values = {}
+        if channel_rows is None:
+            channel_rows = []
 
         task_specs: list[tuple[str, str]] = [
             ("status", "distinct"),
             ("result_call", "distinct"),
             ("aiph_scenario_path", "distinct"),
             ("hangup_reason", "distinct"),
-            ("channel_id", "distinct"),
             ("start_date", "range"),
             ("dialog_length", "range"),
             ("duration", "range"),
@@ -4124,6 +4129,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             ("reviewer_id", "distinct"),
             ("tools_used", "distinct"),
             ("feedback", "distinct"),
+            ("channel", "channel"),
         ]
 
         call_count = 0
@@ -4142,6 +4148,8 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             if kind == "range":
                 min_val, max_val = range_values.get(key, (None, None))
                 mock_result.one.return_value = (min_val, max_val)
+            elif kind == "channel":
+                mock_result.all.return_value = channel_rows
             else:
                 mock_result.all.return_value = distinct_values.get(key, [])
 
@@ -6101,3 +6109,133 @@ class TestApplyCommonFiltersCorrelate:
             channel_name=["web"],
         )
         assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+
+# ==================== Channel EXISTS filter-options Tests (Task 051) ====================
+
+
+class TestFilterOptionsChannelExistsLookup:
+    """Tests for channel_id/channel_name via EXISTS on channel table."""
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> "Any":
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @pytest.mark.asyncio
+    async def test_channel_task_returns_both_ids_and_names(self) -> None:
+        """Channel task returns both channel_id and channel_name lists."""
+        uid1, uid2 = uuid4(), uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid1, "Sales"), (uid2, "Support")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert set(result["channel_id"]) == {str(uid1), str(uid2)}
+        assert set(result["channel_name"]) == {"Sales", "Support"}
+
+    @pytest.mark.asyncio
+    async def test_channel_task_empty_when_no_matching_interactions(self) -> None:
+        """Both channel_id and channel_name are empty when no channels match."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert result["channel_id"] == []
+        assert result["channel_name"] == []
+
+    @pytest.mark.asyncio
+    async def test_channel_task_ids_are_stringified_uuids(self) -> None:
+        """Channel IDs are converted to strings."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, "Channel A")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert result["channel_id"] == [str(uid)]
+
+    @pytest.mark.asyncio
+    async def test_channel_task_result_keys_present(self) -> None:
+        """Result contains both channel_id and channel_name keys."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert "channel_id" in result
+        assert "channel_name" in result
+
+    @pytest.mark.asyncio
+    async def test_channel_names_match_returned_ids(self) -> None:
+        """channel_name list corresponds to returned channel_id values."""
+        uid1, uid2 = uuid4(), uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid1, "Alpha"), (uid2, "Beta")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert len(result["channel_id"]) == 2
+        assert len(result["channel_name"]) == 2
+        assert result["channel_id"] == [str(uid1), str(uid2)]
+        assert result["channel_name"] == ["Alpha", "Beta"]
+
+    @pytest.mark.asyncio
+    async def test_channel_task_with_project_filter(self) -> None:
+        """Channel task works with project_id filter applied."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, "Filtered Channel")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(project_id=uuid4())
+        assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == ["Filtered Channel"]
+
+    @pytest.mark.asyncio
+    async def test_channel_task_with_dialog_type_filter(self) -> None:
+        """Channel task works with dialog_type filter (triggers project join)."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, "LLM Channel")],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(dialog_type=DialogType.LLM)
+        assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == ["LLM Channel"]
+
+    @pytest.mark.asyncio
+    async def test_channel_null_name_excluded_from_channel_names(self) -> None:
+        """Channel rows with None name still contribute to channel_id but not channel_name."""
+        uid = uuid4()
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect(
+                channel_rows=[(uid, None)],
+            )
+        )
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options()
+        assert result["channel_id"] == [str(uid)]
+        assert result["channel_name"] == []
