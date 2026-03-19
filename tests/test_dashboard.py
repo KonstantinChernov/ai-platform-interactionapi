@@ -1,0 +1,735 @@
+"""Tests for Dashboard Statistics API endpoints and service logic."""
+
+from collections.abc import AsyncGenerator
+from datetime import date
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_db_session
+from app.infra.db.models.enums import SourceType
+from app.main import app
+from app.schemas.dashboard import (
+    CampaignStatisticsResponse,
+    CampaignStatItem,
+    CampaignStatsFilters,
+    CampaignStatsTotals,
+    DateRangeResponse,
+    FunnelDailyItem,
+    FunnelStatisticsResponse,
+    FunnelStatItem,
+    ResultDistributionBlock,
+    ResultDistributionItem,
+    ResultDistributionTotals,
+    ResultStatEntry,
+    ResultStatisticsResponse,
+    ResultStatsFilters,
+)
+from app.services.dashboard import DashboardService, _safe_pct
+
+# ==================== Fixtures ====================
+
+
+@pytest.fixture
+def mock_db_session() -> MagicMock:
+    return MagicMock(spec=AsyncSession)
+
+
+@pytest.fixture
+async def test_client(mock_db_session: MagicMock) -> AsyncGenerator[AsyncClient, None]:
+    async def override_get_db_session() -> AsyncGenerator[AsyncSession, None]:
+        yield mock_db_session
+
+    app.dependency_overrides[get_db_session] = override_get_db_session
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+    ) as ac:
+        yield ac
+    app.dependency_overrides.clear()
+
+
+PROJECT_ID = uuid4()
+BASE_URL_CAMPAIGN = "/interactions/dashboard/campaign-statistics"
+BASE_URL_FUNNEL = "/interactions/dashboard/funnel-statistics"
+BASE_URL_RESULT = "/interactions/dashboard/result-statistics"
+
+
+def _make_campaign_response(**overrides: Any) -> CampaignStatisticsResponse:
+    defaults: dict[str, Any] = {
+        "campaigns": [],
+        "totals": CampaignStatsTotals(
+            total_interactions=0,
+            long_interactions=0,
+            long_interactions_percentage=0.0,
+        ),
+        "date_range": DateRangeResponse(start_date=date(2026, 3, 19), end_date=date(2026, 3, 19)),
+        "filters": CampaignStatsFilters(channel_name=None, source=None),
+    }
+    defaults.update(overrides)
+    return CampaignStatisticsResponse(**defaults)
+
+
+def _make_funnel_response(**overrides: Any) -> FunnelStatisticsResponse:
+    defaults: dict[str, Any] = {"summary": [], "daily": []}
+    defaults.update(overrides)
+    return FunnelStatisticsResponse(**defaults)
+
+
+def _make_result_response(**overrides: Any) -> ResultStatisticsResponse:
+    empty_block = ResultDistributionBlock(
+        data=[],
+        totals=ResultDistributionTotals(
+            total_interactions=0,
+            with_conversation=0,
+            with_conversation_percentage=0.0,
+            without_conversation=0,
+            without_conversation_percentage=0.0,
+        ),
+    )
+    defaults: dict[str, Any] = {
+        "all_interactions": empty_block,
+        "long_interactions": empty_block,
+        "date_range": DateRangeResponse(start_date=date(2026, 3, 19), end_date=date(2026, 3, 19)),
+        "filters": ResultStatsFilters(result_call=None, channel_name=None, source=None),
+    }
+    defaults.update(overrides)
+    return ResultStatisticsResponse(**defaults)
+
+
+# ==================== Unit Tests: _safe_pct ====================
+
+
+class TestSafePct:
+    def test_normal_percentage(self) -> None:
+        assert _safe_pct(3, 10) == 30.0
+
+    def test_zero_denominator(self) -> None:
+        assert _safe_pct(5, 0) == 0.0
+
+    def test_zero_numerator(self) -> None:
+        assert _safe_pct(0, 10) == 0.0
+
+    def test_full_percentage(self) -> None:
+        assert _safe_pct(10, 10) == 100.0
+
+    def test_rounding(self) -> None:
+        assert _safe_pct(1, 3) == 33.33
+
+
+# ==================== Service Tests: Campaign Statistics ====================
+
+
+class TestDashboardServiceCampaignStats:
+    @pytest.mark.asyncio
+    async def test_pivot_campaign_rows_basic(self) -> None:
+        rows = [
+            SimpleNamespace(campaign_name="camp_a", result_call_norm="link provided", total=7, long_count=2),
+            SimpleNamespace(campaign_name="camp_a", result_call_norm="no_result", total=3, long_count=0),
+            SimpleNamespace(campaign_name="camp_b", result_call_norm="phone provided", total=5, long_count=1),
+        ]
+
+        items = DashboardService._pivot_campaign_rows(rows)
+
+        assert len(items) == 2
+        assert items[0].campaign_name == "camp_a"
+        assert items[0].total_interactions == 10
+        assert items[0].long_interactions == 2
+        assert items[0].long_interactions_percentage == 20.0
+        assert items[0].result_stats["link provided"].count == 7
+        assert items[0].result_stats["link provided"].percentage == 70.0
+        assert items[0].result_stats["no_result"].count == 3
+        assert items[0].result_stats["no_result"].percentage == 30.0
+
+        assert items[1].campaign_name == "camp_b"
+        assert items[1].total_interactions == 5
+        assert items[1].long_interactions == 1
+        assert items[1].result_stats["phone provided"].count == 5
+
+    @pytest.mark.asyncio
+    async def test_pivot_campaign_rows_empty(self) -> None:
+        items = DashboardService._pivot_campaign_rows([])
+        assert items == []
+
+    @pytest.mark.asyncio
+    async def test_get_campaign_statistics_totals(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+
+        rows = [
+            SimpleNamespace(campaign_name="c1", result_call_norm="link provided", total=4, long_count=1),
+            SimpleNamespace(campaign_name="c2", result_call_norm="no_result", total=6, long_count=3),
+        ]
+
+        with patch.object(service._repo, "get_campaign_statistics_rows", new_callable=AsyncMock, return_value=rows):
+            result = await service.get_campaign_statistics(
+                project_id=PROJECT_ID,
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 31),
+            )
+
+        assert result.totals.total_interactions == 10
+        assert result.totals.long_interactions == 4
+        assert result.totals.long_interactions_percentage == 40.0
+        assert len(result.campaigns) == 2
+        assert result.date_range.start_date == date(2026, 1, 1)
+        assert result.date_range.end_date == date(2026, 1, 31)
+        assert result.filters.channel_name is None
+
+    @pytest.mark.asyncio
+    async def test_get_campaign_statistics_with_channel_filter(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+
+        with patch.object(
+            service._repo,
+            "get_campaign_statistics_rows",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as mock_repo:
+            result = await service.get_campaign_statistics(
+                project_id=PROJECT_ID,
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 31),
+                channel_names=["camp_x"],
+                source=SourceType.ROBOT,
+            )
+
+        mock_repo.assert_called_once()
+        call_kwargs = mock_repo.call_args.kwargs
+        assert call_kwargs["channel_names"] == ["camp_x"]
+        assert call_kwargs["source"] == SourceType.ROBOT
+        assert result.filters.channel_name == ["camp_x"]
+        assert result.filters.source == SourceType.ROBOT
+
+
+# ==================== Service Tests: Funnel Statistics ====================
+
+
+class TestDashboardServiceFunnelStats:
+    @pytest.mark.asyncio
+    async def test_build_funnel_item(self) -> None:
+        row = SimpleNamespace(
+            campaign_name="web_cpc",
+            start_count=10,
+            active_count=8,
+            link_count=7,
+            phone_count=2,
+        )
+        item = DashboardService._build_funnel_item(row)
+
+        assert item.campaign_name == "web_cpc"
+        assert item.start_interactions_count == 10
+        assert item.active_interactions_count == 8
+        assert item.active_rate_percent == 80.0
+        assert item.link_provided_count == 7
+        assert item.phone_provided_count == 2
+        assert item.cr_ppot_percent == 20.0
+
+    @pytest.mark.asyncio
+    async def test_build_funnel_item_zero_start(self) -> None:
+        row = SimpleNamespace(
+            campaign_name="empty",
+            start_count=0,
+            active_count=0,
+            link_count=0,
+            phone_count=0,
+        )
+        item = DashboardService._build_funnel_item(row)
+        assert item.active_rate_percent == 0.0
+        assert item.cr_ppot_percent == 0.0
+
+    @pytest.mark.asyncio
+    async def test_build_funnel_daily_item(self) -> None:
+        row = SimpleNamespace(
+            day=date(2026, 3, 19),
+            campaign_name="sms",
+            start_count=5,
+            active_count=3,
+            link_count=1,
+            phone_count=0,
+        )
+        item = DashboardService._build_funnel_daily_item(row)
+        assert item.date == date(2026, 3, 19)
+        assert item.campaign_name == "sms"
+        assert item.active_rate_percent == 60.0
+        assert item.cr_ppot_percent == 0.0
+
+    @pytest.mark.asyncio
+    async def test_get_funnel_statistics_defaults_to_today(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+
+        with (
+            patch.object(service._repo, "get_funnel_summary_rows", new_callable=AsyncMock, return_value=[]),
+            patch.object(service._repo, "get_funnel_daily_rows", new_callable=AsyncMock, return_value=[]),
+        ):
+            result = await service.get_funnel_statistics(project_id=PROJECT_ID)
+
+        assert result.summary == []
+        assert result.daily == []
+
+
+# ==================== Service Tests: Result Statistics ====================
+
+
+class TestDashboardServiceResultStats:
+    @pytest.mark.asyncio
+    async def test_build_result_block_basic(self) -> None:
+        rows = [
+            SimpleNamespace(result_call_norm="link provided", total=27, with_conv=27, without_conv=0),
+            SimpleNamespace(result_call_norm="no_result", total=8, with_conv=5, without_conv=3),
+        ]
+        block = DashboardService._build_result_block(rows)
+
+        assert block.totals.total_interactions == 35
+        assert block.totals.with_conversation == 32
+        assert block.totals.without_conversation == 3
+        assert len(block.data) == 2
+        assert block.data[0].result_call == "link provided"
+        assert block.data[0].percentage == _safe_pct(27, 35)
+        assert block.data[0].with_conversation_percentage == 100.0
+        assert block.data[0].without_conversation_percentage == 0.0
+
+    @pytest.mark.asyncio
+    async def test_build_result_block_empty(self) -> None:
+        block = DashboardService._build_result_block([])
+        assert block.totals.total_interactions == 0
+        assert block.totals.with_conversation_percentage == 0.0
+        assert block.data == []
+
+    @pytest.mark.asyncio
+    async def test_get_result_statistics_calls_repo_twice(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+
+        with patch.object(
+            service._repo,
+            "get_result_distribution_rows",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as mock_repo:
+            result = await service.get_result_statistics(
+                project_id=PROJECT_ID,
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 31),
+            )
+
+        assert mock_repo.call_count == 2
+        first_call = mock_repo.call_args_list[0].kwargs
+        second_call = mock_repo.call_args_list[1].kwargs
+        assert "long_call_threshold" not in first_call or first_call.get("long_call_threshold") is None
+        assert second_call["long_call_threshold"] == 120
+
+        assert result.all_interactions.totals.total_interactions == 0
+        assert result.long_interactions.totals.total_interactions == 0
+
+    @pytest.mark.asyncio
+    async def test_get_result_statistics_filters_passed(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+
+        with patch.object(
+            service._repo,
+            "get_result_distribution_rows",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as mock_repo:
+            result = await service.get_result_statistics(
+                project_id=PROJECT_ID,
+                result_call_filter="no_result",
+                channel_name="camp_x",
+                source=SourceType.OPERATOR,
+                long_call_threshold=60,
+            )
+
+        for call in mock_repo.call_args_list:
+            kwargs = call.kwargs
+            assert kwargs["result_call_filter"] == "no_result"
+            assert kwargs["channel_name"] == "camp_x"
+            assert kwargs["source"] == SourceType.OPERATOR
+
+        assert result.filters.result_call == "no_result"
+        assert result.filters.channel_name == "camp_x"
+        assert result.filters.source == SourceType.OPERATOR
+
+
+# ==================== API-Level Tests: Campaign Statistics ====================
+
+
+class TestCampaignStatisticsEndpoint:
+    @pytest.mark.asyncio
+    async def test_returns_200(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}")
+            assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_missing_project_id_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(BASE_URL_CAMPAIGN)
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_project_id_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id=not-a-uuid")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_response_structure(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            resp_data = _make_campaign_response(
+                campaigns=[
+                    CampaignStatItem(
+                        campaign_name="test_camp",
+                        total_interactions=10,
+                        long_interactions=2,
+                        long_interactions_percentage=20.0,
+                        result_stats={
+                            "link provided": ResultStatEntry(count=7, percentage=70.0),
+                            "no_result": ResultStatEntry(count=3, percentage=30.0),
+                        },
+                    )
+                ],
+                totals=CampaignStatsTotals(
+                    total_interactions=10,
+                    long_interactions=2,
+                    long_interactions_percentage=20.0,
+                ),
+            )
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = resp_data
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}")
+            data = response.json()
+
+            assert "campaigns" in data
+            assert "totals" in data
+            assert "date_range" in data
+            assert "filters" in data
+            assert data["campaigns"][0]["campaign_name"] == "test_camp"
+            assert data["campaigns"][0]["result_stats"]["link provided"]["count"] == 7
+
+    @pytest.mark.asyncio
+    async def test_source_filter_enum_validation(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&source=INVALID")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_source_filter_valid(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&source=ROBOT")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["source"] == SourceType.ROBOT
+
+    @pytest.mark.asyncio
+    async def test_channel_name_list(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&channel_name=a&channel_name=b"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["channel_names"] == ["a", "b"]
+
+    @pytest.mark.asyncio
+    async def test_long_call_threshold_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&long_call_threshold=60")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["long_call_threshold"] == 60
+
+    @pytest.mark.asyncio
+    async def test_date_params_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}" "&start_date=2026-01-01&end_date=2026-01-31"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["start_date"] == date(2026, 1, 1)
+            assert call_kwargs["end_date"] == date(2026, 1, 31)
+
+
+# ==================== API-Level Tests: Funnel Statistics ====================
+
+
+class TestFunnelStatisticsEndpoint:
+    @pytest.mark.asyncio
+    async def test_returns_200(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = _make_funnel_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}")
+            assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_missing_project_id_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(BASE_URL_FUNNEL)
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_response_structure(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            resp_data = _make_funnel_response(
+                summary=[
+                    FunnelStatItem(
+                        campaign_name="web",
+                        start_interactions_count=10,
+                        active_interactions_count=8,
+                        active_rate_percent=80.0,
+                        link_provided_count=7,
+                        phone_provided_count=2,
+                        cr_ppot_percent=20.0,
+                    )
+                ],
+                daily=[
+                    FunnelDailyItem(
+                        date=date(2026, 3, 19),
+                        campaign_name="web",
+                        start_interactions_count=10,
+                        active_interactions_count=8,
+                        active_rate_percent=80.0,
+                        link_provided_count=7,
+                        phone_provided_count=2,
+                        cr_ppot_percent=20.0,
+                    )
+                ],
+            )
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = resp_data
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}")
+            data = response.json()
+
+            assert "summary" in data
+            assert "daily" in data
+            assert data["summary"][0]["campaign_name"] == "web"
+            assert data["daily"][0]["date"] == "2026-03-19"
+
+    @pytest.mark.asyncio
+    async def test_source_filter_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = _make_funnel_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}&source=OPERATOR")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_funnel_statistics.call_args.kwargs
+            assert call_kwargs["source"] == SourceType.OPERATOR
+
+
+# ==================== API-Level Tests: Result Statistics ====================
+
+
+class TestResultStatisticsEndpoint:
+    @pytest.mark.asyncio
+    async def test_returns_200(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}")
+            assert response.status_code == 200
+
+    @pytest.mark.asyncio
+    async def test_missing_project_id_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(BASE_URL_RESULT)
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_response_structure(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            block = ResultDistributionBlock(
+                data=[
+                    ResultDistributionItem(
+                        result_call="link provided",
+                        count=27,
+                        percentage=77.14,
+                        with_conversation=27,
+                        without_conversation=0,
+                        with_conversation_percentage=100.0,
+                        without_conversation_percentage=0.0,
+                    )
+                ],
+                totals=ResultDistributionTotals(
+                    total_interactions=27,
+                    with_conversation=27,
+                    with_conversation_percentage=100.0,
+                    without_conversation=0,
+                    without_conversation_percentage=0.0,
+                ),
+            )
+            resp_data = _make_result_response(all_interactions=block)
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = resp_data
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}")
+            data = response.json()
+
+            assert "all_interactions" in data
+            assert "long_interactions" in data
+            assert "date_range" in data
+            assert "filters" in data
+            assert data["all_interactions"]["data"][0]["result_call"] == "link provided"
+
+    @pytest.mark.asyncio
+    async def test_result_call_filter_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&result_call=no_result")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_result_statistics.call_args.kwargs
+            assert call_kwargs["result_call_filter"] == "no_result"
+
+    @pytest.mark.asyncio
+    async def test_channel_name_filter_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&channel_name=web_cpc")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_result_statistics.call_args.kwargs
+            assert call_kwargs["channel_name"] == "web_cpc"
+
+    @pytest.mark.asyncio
+    async def test_long_call_threshold_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&long_call_threshold=10")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_result_statistics.call_args.kwargs
+            assert call_kwargs["long_call_threshold"] == 10
+
+    @pytest.mark.asyncio
+    async def test_source_filter_invalid(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&source=INVALID")
+        assert response.status_code == 400
+
+
+# ==================== Edge Case Tests ====================
+
+
+class TestEdgeCases:
+    @pytest.mark.asyncio
+    async def test_campaign_all_null_result_call(self) -> None:
+        rows = [
+            SimpleNamespace(campaign_name="camp_a", result_call_norm="no_result", total=5, long_count=0),
+        ]
+        items = DashboardService._pivot_campaign_rows(rows)
+        assert items[0].result_stats["no_result"].count == 5
+        assert items[0].result_stats["no_result"].percentage == 100.0
+
+    @pytest.mark.asyncio
+    async def test_result_block_all_without_conversation(self) -> None:
+        rows = [
+            SimpleNamespace(result_call_norm="no_result", total=3, with_conv=0, without_conv=3),
+        ]
+        block = DashboardService._build_result_block(rows)
+        assert block.totals.with_conversation == 0
+        assert block.totals.without_conversation == 3
+        assert block.totals.with_conversation_percentage == 0.0
+        assert block.totals.without_conversation_percentage == 100.0
+
+    @pytest.mark.asyncio
+    async def test_result_block_single_row(self) -> None:
+        rows = [
+            SimpleNamespace(result_call_norm="link provided", total=1, with_conv=1, without_conv=0),
+        ]
+        block = DashboardService._build_result_block(rows)
+        assert block.data[0].percentage == 100.0
+
+    @pytest.mark.asyncio
+    async def test_funnel_item_all_zeros(self) -> None:
+        row = SimpleNamespace(
+            campaign_name="ghost",
+            start_count=0,
+            active_count=0,
+            link_count=0,
+            phone_count=0,
+        )
+        item = DashboardService._build_funnel_item(row)
+        assert item.active_rate_percent == 0.0
+        assert item.cr_ppot_percent == 0.0
+
+    @pytest.mark.asyncio
+    async def test_campaign_statistics_empty_dataset(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}")
+            data = response.json()
+            assert data["campaigns"] == []
+            assert data["totals"]["total_interactions"] == 0
+
+    @pytest.mark.asyncio
+    async def test_result_statistics_empty_dataset(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}")
+            data = response.json()
+            assert data["all_interactions"]["data"] == []
+            assert data["all_interactions"]["totals"]["total_interactions"] == 0
+
+    @pytest.mark.asyncio
+    async def test_funnel_empty_dataset(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = _make_funnel_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}")
+            data = response.json()
+            assert data["summary"] == []
+            assert data["daily"] == []
+
+    @pytest.mark.asyncio
+    async def test_negative_long_call_threshold_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&long_call_threshold=-1")
+        assert response.status_code == 400
