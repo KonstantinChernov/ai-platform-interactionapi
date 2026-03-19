@@ -213,10 +213,12 @@ class InteractionRepository:
         if channel_name is not None:
             channel_model = self._get_channel_model()
             query = query.where(
-                exists().where(
+                exists()
+                .where(
                     channel_model.id == model.channel_id,
                     channel_model.name.in_(channel_name),
                 )
+                .correlate(model)
             )
 
         if tools_used is not None:
@@ -227,10 +229,12 @@ class InteractionRepository:
             query = query.where(
                 or_(
                     model.feedback.in_(feedback),
-                    exists().where(
+                    exists()
+                    .where(
                         message_model.interaction_id == model.id,
                         message_model.feedback.in_(feedback),
-                    ),
+                    )
+                    .correlate(model),
                 )
             )
 
@@ -238,10 +242,12 @@ class InteractionRepository:
             message_model = self._get_message_model()
             escaped_search = self._escape_like(message_content_search)
             query = query.where(
-                exists().where(
+                exists()
+                .where(
                     message_model.interaction_id == model.id,
                     message_model.content.ilike(f"%{escaped_search}%"),
                 )
+                .correlate(model)
             )
 
         if (is_autoban is not None or is_autocensor is not None or is_rag is not None) and (
