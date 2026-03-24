@@ -17,7 +17,10 @@ class InteractionFilterParams(BaseModel):
     project_id: UUID | None = Field(default=None, description="Filter by project ID")
     channel_id: UUID | None = Field(default=None, description="Filter by channel ID")
     start_date: datetime | None = Field(default=None, description="Filter by start_time >= start_date")
-    end_date: datetime | None = Field(default=None, description="Filter by start_time <= end_date")
+    end_date: datetime | None = Field(
+        default=None,
+        description="Filter by start_time < end_date + 1 day (inclusive-date semantics: all interactions on end_date are included)",
+    )
     phone_number: str | None = Field(
         default=None, max_length=50, description="Filter by phone number (partial freetext search, case-insensitive)"
     )
