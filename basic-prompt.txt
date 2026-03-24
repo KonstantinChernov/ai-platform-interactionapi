@@ -2,6 +2,7 @@
 - Work strictly according to Core Rules.
 - Create a dedicated branch for this task.
 - Save the execution plan to .cursor/plans/ BEFORE implementation.
+- Use $(poetry env activate) for venv.
 - Complete the task fully, including verification.
 - Push the branch and create a Merge Request
 - Create gitlab merge request according docs/mr/format.md rules
