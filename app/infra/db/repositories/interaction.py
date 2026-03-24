@@ -1,7 +1,7 @@
 """Interaction repository for database operations."""
 
 import asyncio
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
@@ -183,7 +183,7 @@ class InteractionRepository:
         if start_date is not None:
             query = query.where(model.start_time >= start_date)
         if end_date is not None:
-            query = query.where(model.start_time <= end_date)
+            query = query.where(model.start_time < end_date + timedelta(days=1))
         if phone_number is not None:
             escaped = self._escape_like(str(phone_number))
             query = query.where(model.phone_number.ilike(f"%{escaped}%"))
@@ -276,7 +276,7 @@ class InteractionRepository:
                 conditions.append(qc_model.ai_score.in_(ai_score))
             if reviewer_id is not None:
                 conditions.append(qc_model.reviewer_id == reviewer_id)
-            query = query.where(exists().where(*conditions))
+            query = query.where(exists().where(*conditions).correlate(model))
 
         return query
 
@@ -389,7 +389,7 @@ class InteractionRepository:
             select(model)
             .join(project_model, model.project_id == project_model.id)
             .options(selectinload(model.quality_controls), joinedload(model.channel))
-            .order_by(model.start_time.desc())
+            .order_by(model.created_at.desc())
         )
         query = self._apply_common_filters(
             query,
@@ -755,7 +755,7 @@ class InteractionRepository:
                 selectinload(model.messages),
                 selectinload(model.quality_controls),
             )
-            .order_by(model.start_time.desc())
+            .order_by(model.created_at.desc())
         )
         query = self._apply_common_filters(
             query,

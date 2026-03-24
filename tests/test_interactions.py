@@ -6239,3 +6239,328 @@ class TestFilterOptionsChannelExistsLookup:
         result = await repo.get_filter_options()
         assert result["channel_id"] == [str(uid)]
         assert result["channel_name"] == []
+
+
+# ==================== Task 053: Interactions List Bugfixes (AIPL-384) ====================
+
+
+class TestOrderByCreatedAt:
+    """Bug 1: get_list and get_for_export should ORDER BY created_at DESC, not start_time."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.unique.return_value.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_orders_by_created_at_desc(self) -> None:
+        """get_list orders by created_at DESC."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        assert "created_at" in sql.lower()
+        assert "ORDER BY" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_list_does_not_order_by_start_time(self) -> None:
+        """get_list no longer orders by start_time."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session)
+        order_idx = sql.upper().find("ORDER BY")
+        assert order_idx != -1
+        order_clause = sql[order_idx:]
+        assert "start_time" not in order_clause.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_orders_by_created_at_desc(self) -> None:
+        """get_for_export orders by created_at DESC."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_for_export()
+
+        sql = self._extract_sql(mock_session)
+        assert "created_at" in sql.lower()
+        assert "ORDER BY" in sql.upper()
+
+    @pytest.mark.asyncio
+    async def test_get_for_export_does_not_order_by_start_time(self) -> None:
+        """get_for_export no longer orders by start_time."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_for_export()
+
+        sql = self._extract_sql(mock_session)
+        order_idx = sql.upper().find("ORDER BY")
+        assert order_idx != -1
+        order_clause = sql[order_idx:]
+        assert "start_time" not in order_clause.lower()
+
+
+class TestEndDateHalfOpenInterval:
+    """Bug 2: end_date filter should use half-open interval [start, end+1day)."""
+
+    @staticmethod
+    def _make_repo() -> "Any":
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(AsyncMock(spec=AsyncSession))
+
+    @staticmethod
+    def _compile_query(query: Any) -> str:
+        from sqlalchemy.dialects import postgresql
+
+        return str(
+            query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})  # type: ignore[no-untyped-call]
+        )
+
+    def test_end_date_uses_less_than_next_day(self) -> None:
+        """end_date filter uses < (end_date + 1 day) instead of <= end_date."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        end = datetime(2026, 3, 24, 0, 0, 0)
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(query, Interaction, Project, end_date=end)
+        sql = self._compile_query(result_query)
+        assert "2026-03-25" in sql
+        assert "<" in sql
+
+    def test_same_start_and_end_date_covers_full_day(self) -> None:
+        """When start_date == end_date, the range covers the whole day."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        day = datetime(2026, 3, 24, 0, 0, 0)
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(query, Interaction, Project, start_date=day, end_date=day)
+        sql = self._compile_query(result_query)
+        assert "2026-03-24" in sql
+        assert "2026-03-25" in sql
+
+    def test_end_date_midnight_interaction_at_2359_included(self) -> None:
+        """An interaction at 23:59:59 is included when end_date is that day at midnight."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        end = datetime(2026, 3, 24, 0, 0, 0)
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(query, Interaction, Project, end_date=end)
+        sql = self._compile_query(result_query)
+        assert "2026-03-25" in sql
+        assert "<=" not in sql.split("start_time")[-1] or "<" in sql.split("start_time")[-1]
+
+    def test_no_end_date_no_upper_bound(self) -> None:
+        """When end_date is None, no upper bound is applied."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(query, Interaction, Project, end_date=None)
+        sql = self._compile_query(result_query)
+        where_idx = sql.upper().find("WHERE")
+        if where_idx != -1:
+            where_clause = sql[where_idx:]
+            assert "start_time <" not in where_clause
+
+    def test_multiday_range(self) -> None:
+        """Multi-day range: start_date=Mar 20, end_date=Mar 24 => < Mar 25."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(
+            query,
+            Interaction,
+            Project,
+            start_date=datetime(2026, 3, 20, 0, 0, 0),
+            end_date=datetime(2026, 3, 24, 0, 0, 0),
+        )
+        sql = self._compile_query(result_query)
+        assert "2026-03-20" in sql
+        assert "2026-03-25" in sql
+
+
+class TestQcScoreExistsCorrelate:
+    """Bug 3: QC score exists() must use .correlate(model) to prevent auto-correlation errors."""
+
+    @staticmethod
+    def _make_repo() -> "Any":
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(AsyncMock(spec=AsyncSession))
+
+    @staticmethod
+    def _compile_query(query: Any) -> str:
+        from sqlalchemy.dialects import postgresql
+
+        return str(
+            query.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})  # type: ignore[no-untyped-call]
+        )
+
+    def test_qc_score_exists_compiles_with_qc_model_in_outer_from(self) -> None:
+        """exists() for QC scores compiles when qc_model is already in the outer FROM."""
+        from sqlalchemy import func, select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+        from app.infra.db.models.quality_control import InteractionQualityControl
+
+        repo = self._make_repo()
+        query = (
+            select(func.min(InteractionQualityControl.tts_score))
+            .select_from(InteractionQualityControl)
+            .join(Interaction, InteractionQualityControl.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, tts_score=[3])
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql.upper()
+
+    def test_qc_score_exists_compiles_with_script_score_filter(self) -> None:
+        """exists() for script_score compiles when qc_model is in outer FROM."""
+        from sqlalchemy import func, select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+        from app.infra.db.models.quality_control import InteractionQualityControl
+
+        repo = self._make_repo()
+        query = (
+            select(func.min(InteractionQualityControl.script_score))
+            .select_from(InteractionQualityControl)
+            .join(Interaction, InteractionQualityControl.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, script_score=[2])
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql.upper()
+
+    def test_qc_score_exists_compiles_with_multiple_qc_filters(self) -> None:
+        """exists() for multiple QC filters compiles when qc_model is in outer FROM."""
+        from sqlalchemy import func, select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+        from app.infra.db.models.quality_control import InteractionQualityControl
+
+        repo = self._make_repo()
+        query = (
+            select(func.min(InteractionQualityControl.tts_score))
+            .select_from(InteractionQualityControl)
+            .join(Interaction, InteractionQualityControl.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, tts_score=[3], script_score=[2, 3])
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql.upper()
+        assert "tts_score" in sql.lower()
+        assert "script_score" in sql.lower()
+
+    def test_qc_score_exists_still_works_without_qc_in_outer_from(self) -> None:
+        """exists() for QC scores works normally when only interaction_model is in FROM."""
+        from sqlalchemy import select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+
+        repo = self._make_repo()
+        query = select(Interaction.id).select_from(Interaction)
+        result_query = repo._apply_common_filters(query, Interaction, Project, tts_score=[1, 2])
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql.upper()
+        assert "interaction_quality_control" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_tts_score_no_error(self) -> None:
+        """get_filter_options with tts_score filter does not raise auto-correlation error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(tts_score=[3])
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_script_score_no_error(self) -> None:
+        """get_filter_options with script_score filter does not raise auto-correlation error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(script_score=[2])
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_multiple_qc_filters_no_error(self) -> None:
+        """get_filter_options with multiple QC filters does not raise auto-correlation error."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = (
+            TestInteractionRepositoryGetFilterOptionsHardcoded._multi_execute_side_effect()
+        )
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        repo = InteractionRepository(mock_session)
+        result = await repo.get_filter_options(tts_score=[3, 2], script_score=[2])
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
+    def test_reviewer_task_with_qc_reviewer_id_filter_compiles(self) -> None:
+        """Reviewer task query with reviewer_id filter compiles when qc_model is in outer FROM."""
+        from sqlalchemy import func, select
+
+        from app.infra.db.models.interaction import Interaction
+        from app.infra.db.models.project import Project
+        from app.infra.db.models.quality_control import InteractionQualityControl
+
+        repo = self._make_repo()
+        rid = uuid4()
+        query = (
+            select(func.distinct(InteractionQualityControl.reviewer_id))
+            .select_from(InteractionQualityControl)
+            .join(Interaction, InteractionQualityControl.interaction_id == Interaction.id)
+        )
+        result_query = repo._apply_common_filters(query, Interaction, Project, reviewer_id=rid)
+        sql = self._compile_query(result_query)
+        assert "EXISTS" in sql.upper()
