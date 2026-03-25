@@ -119,7 +119,9 @@ class Interaction(Base):
     __table_args__ = (
         Index("ix_interaction_project_id", "project_id"),
         Index("ix_interaction_start_time", "start_time"),
+        Index("ix_interaction_created_at", "created_at"),
         Index("ix_interaction_project_start", "project_id", "start_time"),
+        Index("ix_interaction_project_created_at", "project_id", "created_at"),
         Index("ix_interaction_project_status_start", "project_id", "status", "start_time"),
         Index("ix_interaction_project_phone_start", "project_id", "phone_number", "start_time"),
         Index("ix_interaction_project_channel_start", "project_id", "channel_id", "start_time"),
