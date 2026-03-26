@@ -15,7 +15,6 @@ Reference interaction example:
 At serializer level, transform `messages[].meta_data` for Lola into a normalized object with stable keys:
 
 - `thought`
-- `tool_call`
 - `rag_tool`
 - `links`
 - `suggestions`
@@ -23,39 +22,35 @@ At serializer level, transform `messages[].meta_data` for Lola into a normalized
 
 And expose tool usage list:
 
-- `tools`: `["rag_tool", "operator", "censor"]` (only tools actually used in the message/session, deduplicated, deterministic order).
+- `tools_used`: `["rag_tool", "operator", "censor"]` (only tools actually used in the message, deduplicated, deterministic order).
 
 ## Required transformation rules
 
 ### 1) `thought`
 
 - Do not return all thoughts.
-- If message has no `tool_call`: take the earliest thought.
-- If message has one or more `tool_call`: take the thought that is the closest one before each `tool_call`; if multiple candidates exist for output, use deterministic rule:
-  - primary: nearest thought before first relevant `tool_call` in message scope;
+- If raw metadata has no `tool_call` entries: take the earliest thought.
+- If raw metadata has one or more `tool_call` entries: take the thought that is the closest one before each `tool_call`; if multiple candidates exist for output, use deterministic rule:
+  - primary: nearest thought before first relevant `tool_call` in raw metadata;
   - fallback: earliest thought.
+- Note: `tool_call` entries are used only as a signal for thought selection; they are **not** included in the normalized output.
 
-### 2) `tool_call`
-
-- Expose as a dedicated key `tool_call` (not as generic `type` item).
-- Preserve original call text/value in normalized field.
-
-### 3) `rag_tool`
+### 2) `rag_tool`
 
 - Parse/return RAG documents as structured value under `rag_tool`.
 - Keep raw JSON string out of final public shape if parsing succeeds.
 
-### 4) `links` and `suggestions`
+### 3) `links` and `suggestions`
 
 - Expose as dedicated keys (`links`, `suggestions`) instead of generic list items.
 - Parse payload JSON where applicable; return structured data.
 
-### 5) `censor`
+### 4) `censor`
 
 - Expose under dedicated key `censor`.
 - Return parsed `data` structure (labels/probabilities/is_valid), not opaque string.
 
-### 6) Remove raw `data` envelope leakage
+### 5) Remove raw `data` envelope leakage
 
 - Normalize away transport/event envelope patterns where `data` is a generic string field.
 - Final response should expose meaningful typed keys listed above.
@@ -77,9 +72,9 @@ And expose tool usage list:
 1. For Lola interaction responses, `messages[].meta_data` is returned in normalized key-based structure.
 2. Raw repeated `thought`/`action` traces are not exposed as unbounded list entries.
 3. `thought` selection follows deterministic rule defined above.
-4. `tool_call`, `rag_tool`, `links`, `suggestions`, `censor` are exposed as explicit keys when present.
+4. `rag_tool`, `links`, `suggestions`, `censor` are exposed as explicit keys when present.
 5. `rag_tool`, `links`, `suggestions`, `censor` contain parsed structured payload (not only raw JSON strings).
-6. `tools` contains only actually used tools and matches expected values for sample dialogs (`rag_tool`, `operator`, `censor` where applicable).
+6. `tools_used` contains only actually used tools and matches expected values for sample dialogs (`rag_tool`, `operator`, `censor` where applicable).
 7. Backward compatibility decision is explicit:
    - either full switch for Lola only, or
    - feature-flagged rollout; decision documented in implementation PR.
@@ -91,7 +86,6 @@ And expose tool usage list:
 ```json
 {
   "thought": "User wants to buy a car but has no money; explain credit options.",
-  "tool_call": "rag_tool(\"кредит купить машину\")",
   "rag_tool": [
     {
       "question": "На какие сроки выдаются кредиты",
@@ -118,7 +112,8 @@ And expose tool usage list:
       }
     ],
     "version": "1"
-  }
+  },
+  "tools_used": ["rag_tool"]
 }
 ```
 
@@ -140,7 +135,8 @@ And expose tool usage list:
         "probability": 0.003027981845661998
       }
     ]
-  }
+  },
+  "tools_used": ["censor"]
 }
 ```
 
@@ -149,7 +145,6 @@ And expose tool usage list:
 ```json
 {
   "thought": "User confirmed they want to be connected to a human operator.",
-  "tool_call": "call_human_operator_tool()",
   "operator": {
     "data": [
       {
@@ -157,15 +152,8 @@ And expose tool usage list:
       }
     ],
     "version": 1
-  }
-}
-```
-
-### Example D: top-level tools list
-
-```json
-{
-  "tools": ["rag_tool", "operator", "censor"]
+  },
+  "tools_used": ["operator"]
 }
 ```
 
