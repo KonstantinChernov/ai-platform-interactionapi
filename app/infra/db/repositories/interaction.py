@@ -1,16 +1,17 @@
 """Interaction repository for database operations."""
 
 import asyncio
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import exists, func, literal, or_, select, union
+from sqlalchemy import func, literal, select, union
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
+from app.infra.db.repositories.filters import apply_interaction_filters
 
 if TYPE_CHECKING:
     from app.infra.db.models.channel import Channel
@@ -127,158 +128,19 @@ class InteractionRepository:
         r = row.one()
         return r[0], r[1]
 
-    @staticmethod
-    def _escape_like(value: str) -> str:
-        """Escape LIKE/ILIKE metacharacters (\\, %, _) so they match literally."""
-        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
     def _apply_common_filters(
         self,
         query: Any,
         model: type["Interaction"],
         project_model: type["Project"],
-        *,
-        dialog_type: DialogType | None = None,
-        project_id: UUID | None = None,
-        channel_id: UUID | None = None,
-        start_date: datetime | None = None,
-        end_date: datetime | None = None,
-        phone_number: str | None = None,
-        status: str | None = None,
-        source: SourceType | None = None,
-        result_call: list[str] | None = None,
-        is_autoban: bool | None = None,
-        is_autocensor: bool | None = None,
-        language: LanguageType | None = None,
-        dialog_length: int | None = None,
-        dialog_length_min: int | None = None,
-        dialog_length_max: int | None = None,
-        is_rag: bool | None = None,
-        is_transfered_to_operator: bool | None = None,
-        channel_name: list[str] | None = None,
-        tools_used: list[str] | None = None,
-        feedback: list[str] | None = None,
-        message_content_search: str | None = None,
-        aiph_scenario_path: str | None = None,
-        hangup_reason: str | None = None,
-        tts_score: list[int] | None = None,
-        asr_score: list[int] | None = None,
-        script_score: list[int] | None = None,
-        ai_score: list[int] | None = None,
-        reviewer_id: UUID | None = None,
-        type: EntityType | None = None,
-        is_empty: bool = False,
+        **kwargs: Any,
     ) -> Any:
-        """Apply all filter clauses to a query. Shared across get_list, get_total_count, get_for_export."""
-        if not is_empty:
-            query = query.where(model.is_empty == False)  # noqa: E712
-            query = query.where(model.dialog_length != literal(0))
+        """Apply all filter clauses to a query. Delegates to the shared filter builder.
 
-        if dialog_type is not None:
-            query = query.where(project_model.dialog_type == dialog_type)
-        if project_id is not None:
-            query = query.where(model.project_id == project_id)
-        if channel_id is not None:
-            query = query.where(model.channel_id == channel_id)
-        if start_date is not None:
-            query = query.where(model.start_time >= start_date)
-        if end_date is not None:
-            query = query.where(model.start_time < end_date + timedelta(days=1))
-        if phone_number is not None:
-            escaped = self._escape_like(str(phone_number))
-            query = query.where(model.phone_number.ilike(f"%{escaped}%"))
-        if status is not None:
-            query = query.where(model.status == status)
-        if source is not None:
-            query = query.where(model.source == source)
-        if result_call is not None:
-            query = query.where(model.result_call.in_(result_call))
-        if language is not None:
-            query = query.where(model.language == language)
-        if dialog_length is not None:
-            query = query.where(model.dialog_length == dialog_length)
-        if dialog_length_min is not None:
-            query = query.where(model.dialog_length >= dialog_length_min)
-        if dialog_length_max is not None:
-            query = query.where(model.dialog_length <= dialog_length_max)
-        if is_transfered_to_operator is not None:
-            query = query.where(model.is_transfered_to_operator == is_transfered_to_operator)
-        if aiph_scenario_path is not None:
-            query = query.where(model.aiph_scenario_path == aiph_scenario_path)
-        if hangup_reason is not None:
-            query = query.where(model.hangup_reason == hangup_reason)
-        if type is not None:
-            query = query.where(model.type == type)
-
-        if channel_name is not None:
-            channel_model = self._get_channel_model()
-            query = query.where(
-                exists()
-                .where(
-                    channel_model.id == model.channel_id,
-                    channel_model.name.in_(channel_name),
-                )
-                .correlate(model)
-            )
-
-        if tools_used is not None:
-            query = query.where(model.tools_used.overlap(tools_used))
-
-        if feedback is not None:
-            message_model = self._get_message_model()
-            query = query.where(
-                or_(
-                    model.feedback.in_(feedback),
-                    exists()
-                    .where(
-                        message_model.interaction_id == model.id,
-                        message_model.feedback.in_(feedback),
-                    )
-                    .correlate(model),
-                )
-            )
-
-        if message_content_search is not None:
-            message_model = self._get_message_model()
-            escaped_search = self._escape_like(message_content_search)
-            query = query.where(
-                exists()
-                .where(
-                    message_model.interaction_id == model.id,
-                    message_model.content.ilike(f"%{escaped_search}%"),
-                )
-                .correlate(model)
-            )
-
-        if (is_autoban is not None or is_autocensor is not None or is_rag is not None) and (
-            dialog_type is None or dialog_type == DialogType.LLM
-        ):
-            llm_meta_model = self._get_llm_meta_model()
-            query = query.join(llm_meta_model, model.id == llm_meta_model.interaction_id)
-            if is_autoban is not None:
-                query = query.where(llm_meta_model.is_autoban == is_autoban)
-            if is_autocensor is not None:
-                query = query.where(llm_meta_model.is_autocensor == is_autocensor)
-            if is_rag is not None:
-                query = query.where(llm_meta_model.is_rag == is_rag)
-
-        qc_filters_active = any(v is not None for v in (tts_score, asr_score, script_score, ai_score, reviewer_id))
-        if qc_filters_active:
-            qc_model = self._get_quality_control_model()
-            conditions: list[Any] = [qc_model.interaction_id == model.id]
-            if tts_score is not None:
-                conditions.append(qc_model.tts_score.in_(tts_score))
-            if asr_score is not None:
-                conditions.append(qc_model.asr_score.in_(asr_score))
-            if script_score is not None:
-                conditions.append(qc_model.script_score.in_(script_score))
-            if ai_score is not None:
-                conditions.append(qc_model.ai_score.in_(ai_score))
-            if reviewer_id is not None:
-                conditions.append(qc_model.reviewer_id == reviewer_id)
-            query = query.where(exists().where(*conditions).correlate(model))
-
-        return query
+        Callers in this repo always handle the Project JOIN themselves,
+        so ``project_joined=True`` is passed unconditionally.
+        """
+        return apply_interaction_filters(query, project_joined=True, **kwargs)
 
     async def get_by_id_with_details(self, interaction_id: UUID) -> "Interaction | None":
         """Get interaction by ID with related data. Loads only necessary metas based on project.dialog_type and project.crm."""
