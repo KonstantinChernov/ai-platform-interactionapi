@@ -34,6 +34,7 @@ And expose tool usage list:
   - primary: nearest thought before first relevant `tool_call` in raw metadata;
   - fallback: earliest thought.
 - Note: `tool_call` entries are used only as a signal for thought selection; they are **not** included in the normalized output.
+- **Strip the `"Thought: "` prefix** from the `data` value if present (raw entries are stored as `"Thought: <actual text>"`; the normalized output should contain only the actual text without the prefix).
 
 ### 2) `rag_tool`
 

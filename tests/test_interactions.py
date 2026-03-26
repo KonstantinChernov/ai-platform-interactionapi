@@ -6564,3 +6564,239 @@ class TestQcScoreExistsCorrelate:
         result_query = repo._apply_common_filters(query, Interaction, Project, reviewer_id=rid)
         sql = self._compile_query(result_query)
         assert "EXISTS" in sql.upper()
+
+
+# ==================== LLM Metadata Normalizer Integration Tests ====================
+
+
+class TestBuildMessageResponsesLlm:
+    """Service-layer tests for _build_message_responses with LLM normalization."""
+
+    @staticmethod
+    def _make_mock_message(**overrides: Any) -> MagicMock:
+        """Create a mock ORM Message object."""
+        defaults: dict[str, Any] = {
+            "id": 1,
+            "aiph_message_id": None,
+            "message_time": datetime(2024, 1, 1, 12, 0, 0),
+            "role": SpeakerRole.BOT,
+            "content": "Hello",
+            "meta_data": None,
+            "feedback": None,
+            "rating": None,
+        }
+        defaults.update(overrides)
+        m = MagicMock()
+        for k, v in defaults.items():
+            setattr(m, k, v)
+        return m
+
+    def test_llm_normalizes_list_metadata(self) -> None:
+        """LLM messages with list metadata get normalized to dict."""
+        import json
+
+        from app.services.interaction import InteractionService
+
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Explain credit."},
+            {"type": "tool_call", "data": "rag_call"},
+            {"type": "rag_tool", "data": json.dumps([{"question": "Q", "answer": "A"}])},
+            {"type": "links", "data": json.dumps({"data": [{"title": "T", "value": "U"}], "version": "1"})},
+        ]
+        msg = self._make_mock_message(meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True)
+
+        assert len(result) == 1
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["thought"] == "Explain credit."
+        assert md["rag_tool"] == [{"question": "Q", "answer": "A"}]
+        assert md["links"] == {"data": [{"title": "T", "value": "U"}], "version": "1"}
+        assert md["tools_used"] == ["rag_tool"]
+        assert "tool_call" not in md
+
+    def test_llm_preserves_dict_metadata(self) -> None:
+        """LLM messages with dict metadata are passed through."""
+        from app.services.interaction import InteractionService
+
+        msg = self._make_mock_message(meta_data={"already": "normalized"})
+        result = InteractionService._build_message_responses([msg], is_llm=True)
+
+        assert result[0].meta_data == {"already": "normalized"}
+
+    def test_llm_none_metadata(self) -> None:
+        """LLM messages with None metadata stay None."""
+        from app.services.interaction import InteractionService
+
+        msg = self._make_mock_message(meta_data=None)
+        result = InteractionService._build_message_responses([msg], is_llm=True)
+
+        assert result[0].meta_data is None
+
+    def test_rasa_does_not_normalize_list_metadata(self) -> None:
+        """RASA messages keep list metadata as-is (only snake_case conversion)."""
+        from app.services.interaction import InteractionService
+
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: something."},
+        ]
+        msg = self._make_mock_message(meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=False)
+
+        assert isinstance(result[0].meta_data, list)
+        assert result[0].meta_data == [{"type": "thought", "data": "Thought: something."}]
+
+    def test_llm_censor_in_user_message(self) -> None:
+        """LLM USER message with censor metadata normalizes correctly."""
+        import json
+
+        from app.services.interaction import InteractionService
+
+        censor_payload = {"is_valid": True, "reasons": [{"label": "spam", "is_valid": True, "probability": 0.01}]}
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "censor", "data": json.dumps(censor_payload)},
+        ]
+        msg = self._make_mock_message(role=SpeakerRole.USER, meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True)
+
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["censor"] == censor_payload
+        assert md["tools_used"] == ["censor"]
+        assert "thought" not in md
+
+    def test_llm_operator_message(self) -> None:
+        """LLM BOT message with operator handoff normalizes correctly."""
+        import json
+
+        from app.services.interaction import InteractionService
+
+        operator_payload = {"data": [{"name": "Agent"}], "version": 1}
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Connect to operator."},
+            {"type": "tool_call", "data": "call"},
+            {"type": "operator", "data": json.dumps(operator_payload)},
+        ]
+        msg = self._make_mock_message(meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True)
+
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["thought"] == "Connect to operator."
+        assert md["operator"] == operator_payload
+        assert md["tools_used"] == ["operator"]
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_llm_normalized_metadata_via_api(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """API-level test: LLM interaction detail returns normalized message metadata."""
+    rag_docs = [{"question": "Q", "answer": "A"}]
+    links_payload = {"data": [{"title": "Link", "value": "url"}], "version": "1"}
+
+    project_id = uuid4()
+    interaction_id = uuid4()
+    llm_response = InteractionDetailResponse(
+        id=interaction_id,
+        type=EntityType.CHAT,
+        source=SourceType.ROBOT,
+        dialog_type="LLM",
+        crm_type=None,
+        project_id=project_id,
+        channel_id=None,
+        aiph_call_id=None,
+        aiph_rps_id=None,
+        aiph_rasa_id=None,
+        aiph_scenario_path=None,
+        aiph_channel=None,
+        status="completed",
+        meta_data=None,
+        metric_steps=None,
+        events=None,
+        start_time=datetime(2024, 1, 1, 12, 0, 0),
+        end_time=datetime(2024, 1, 1, 12, 5, 0),
+        audio_url=None,
+        hangup_reason=None,
+        result_call=None,
+        duration=300,
+        phone_number=None,
+        payload_name=None,
+        is_interrupted=False,
+        is_fallback=False,
+        is_empty=False,
+        is_problem=False,
+        is_error=False,
+        error_type=None,
+        error_message=None,
+        created_at=datetime(2024, 1, 1, 12, 0, 0),
+        updated_at=datetime(2024, 1, 1, 12, 0, 0),
+        rating=None,
+        feedback=None,
+        feedback_created_at=datetime(2024, 1, 1, 12, 0, 0),
+        feedback_updated_at=datetime(2024, 1, 1, 12, 0, 0),
+        duration_info=DurationInfo(phrase_count=5, duration_seconds=300),
+        score=None,
+        annotator_id=None,
+        messages=[
+            MessageResponse(
+                id=1,
+                message_time=datetime(2024, 1, 1, 12, 0, 0),
+                role=SpeakerRole.BOT,
+                content="Credit info",
+                meta_data={
+                    "thought": "Explain credit.",
+                    "rag_tool": rag_docs,
+                    "links": links_payload,
+                    "tools_used": ["rag_tool"],
+                },
+            ),
+            MessageResponse(
+                id=2,
+                message_time=datetime(2024, 1, 1, 12, 1, 0),
+                role=SpeakerRole.USER,
+                content="Thanks",
+                meta_data={
+                    "censor": {"is_valid": True, "reasons": []},
+                    "tools_used": ["censor"],
+                },
+            ),
+        ],
+        quality_controls=[],
+        project=ProjectShortResponse(id=project_id, name="Lola"),
+        channel=None,
+        deltam_meta=None,
+        genesys_meta=None,
+        rasa_meta=None,
+        llm_meta=LlmMetaResponse(
+            id=1,
+            is_autoban=False,
+            is_autocensor=True,
+            is_rag=True,
+            created_at=datetime(2024, 1, 1, 12, 0, 0),
+            updated_at=datetime(2024, 1, 1, 12, 0, 0),
+        ),
+    )
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = llm_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{interaction_id}")
+        data = response.json()
+
+    assert response.status_code == 200
+    msgs = data["messages"]
+    assert len(msgs) == 2
+
+    bot_md = msgs[0]["meta_data"]
+    assert bot_md["thought"] == "Explain credit."
+    assert bot_md["rag_tool"] == rag_docs
+    assert bot_md["links"] == links_payload
+    assert bot_md["tools_used"] == ["rag_tool"]
+    assert "tool_call" not in bot_md
+
+    user_md = msgs[1]["meta_data"]
+    assert user_md["censor"] == {"is_valid": True, "reasons": []}
+    assert user_md["tools_used"] == ["censor"]

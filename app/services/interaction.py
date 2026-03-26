@@ -25,6 +25,7 @@ from app.schemas.interaction import (
     RasaMetaResponse,
     ScoreInfo,
 )
+from app.services.metadata_normalizer import normalize_llm_message_metadata
 
 
 class InteractionNotFoundError(Exception):
@@ -233,6 +234,27 @@ class InteractionService:
                 question = m.content
         return {"likes_count": likes, "dislikes_count": dislikes, "question": question}
 
+    @staticmethod
+    def _build_message_responses(messages: "Sequence[Any]", is_llm: bool) -> list[MessageResponse]:
+        """Build MessageResponse list, applying LLM metadata normalization when needed."""
+        if not is_llm:
+            return [MessageResponse.model_validate(m) for m in messages]
+        result: list[MessageResponse] = []
+        for m in messages:
+            result.append(
+                MessageResponse(
+                    id=m.id,
+                    aiph_message_id=m.aiph_message_id,
+                    message_time=m.message_time,
+                    role=m.role,
+                    content=m.content,
+                    meta_data=normalize_llm_message_metadata(m.meta_data),
+                    feedback=m.feedback,
+                    rating=m.rating,
+                )
+            )
+        return result
+
     def _to_detail_response(self, interaction: "object") -> InteractionDetailResponse:
         """Convert Interaction model to InteractionDetailResponse (metas based on project)."""
         from app.infra.db.models.interaction import Interaction
@@ -261,6 +283,8 @@ class InteractionService:
         )
         score, annotator_id = self._extract_score_and_annotator(i.quality_controls)
         msg_stats = self._compute_message_stats(i.messages)
+        is_llm = i.project.dialog_type == DialogType.LLM
+        messages = self._build_message_responses(i.messages, is_llm)
 
         return InteractionDetailResponse(
             id=i.id,
@@ -310,7 +334,7 @@ class InteractionService:
             likes_count=msg_stats["likes_count"],
             dislikes_count=msg_stats["dislikes_count"],
             question=msg_stats["question"],
-            messages=[MessageResponse.model_validate(m) for m in i.messages],
+            messages=messages,
             quality_controls=[QualityControlResponse.model_validate(qc) for qc in i.quality_controls],
             project=self._to_project_short_response(i.project),
             channel=ChannelResponse.model_validate(i.channel) if i.channel else None,
