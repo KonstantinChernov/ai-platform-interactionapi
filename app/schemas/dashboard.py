@@ -121,8 +121,8 @@ class ResultDistributionBlock(BaseModel):
 class ResultStatsFilters(BaseModel):
     """Applied filters echo."""
 
-    result_call: str | None = None
-    channel_name: str | None = None
+    result_call: list[str] | None = None
+    channel_name: list[str] | None = None
     source: SourceType | None = None
 
 

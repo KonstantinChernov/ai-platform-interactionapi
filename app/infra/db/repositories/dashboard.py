@@ -1,43 +1,19 @@
 """Dashboard statistics repository for aggregation queries."""
 
-from datetime import date, timedelta
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy import Date as SADate
-from sqlalchemy import case, cast, func
+from sqlalchemy import case, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.models.channel import Channel
-from app.infra.db.models.enums import SourceType
 from app.infra.db.models.interaction import Interaction
+from app.infra.db.repositories.filters import apply_interaction_filters
 
 
 def _coalesced_result_call() -> Any:
     """COALESCE(NULLIF(result_call, ''), 'no_result') expression."""
     return func.coalesce(func.nullif(Interaction.result_call, ""), "no_result")
-
-
-def _base_filters(
-    *,
-    project_id: UUID,
-    start_date: date,
-    end_date: date,
-    source: SourceType | None,
-    require_dialog: bool = True,
-) -> list[Any]:
-    """Build shared WHERE conditions for all dashboard queries."""
-    conditions: list[Any] = [
-        Interaction.project_id == project_id,
-        Interaction.start_time >= start_date,
-        Interaction.start_time < end_date + timedelta(days=1),
-        Interaction.is_empty.is_(False),
-    ]
-    if require_dialog:
-        conditions.append(Interaction.dialog_length > 0)
-    if source is not None:
-        conditions.append(Interaction.source == source)
-    return conditions
 
 
 class DashboardRepository:
@@ -49,19 +25,13 @@ class DashboardRepository:
     async def get_campaign_statistics_rows(
         self,
         *,
-        project_id: UUID,
-        start_date: date,
-        end_date: date,
-        source: SourceType | None = None,
-        channel_names: list[str] | None = None,
         long_call_threshold: int = 120,
+        **filter_kwargs: Any,
     ) -> list[Any]:
         """Return rows grouped by (campaign_name, result_call).
 
         Each row: (campaign_name, result_call_norm, total, long_count).
         """
-        from sqlalchemy import select
-
         result_expr = _coalesced_result_call()
         long_count = func.count(case((Interaction.duration >= long_call_threshold, 1)))
 
@@ -74,39 +44,23 @@ class DashboardRepository:
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
-            .where(
-                *_base_filters(
-                    project_id=project_id,
-                    start_date=start_date,
-                    end_date=end_date,
-                    source=source,
-                ),
-                Interaction.channel_id.isnot(None),
-                Channel.name.isnot(None),
-            )
-            .group_by(Channel.name, result_expr)
         )
 
-        if channel_names:
-            stmt = stmt.where(Channel.name.in_(channel_names))
+        stmt = apply_interaction_filters(stmt, **filter_kwargs)
+        stmt = stmt.where(Interaction.channel_id.isnot(None), Channel.name.isnot(None))
+        stmt = stmt.group_by(Channel.name, result_expr)
 
         result = await self._session.execute(stmt)
         return list(result.all())
 
     async def get_funnel_summary_rows(
         self,
-        *,
-        project_id: UUID,
-        start_date: date,
-        end_date: date,
-        source: SourceType | None = None,
+        **filter_kwargs: Any,
     ) -> list[Any]:
         """Return funnel summary grouped by campaign_name.
 
         Each row: (campaign_name, start_count, active_count, link_count, phone_count).
         """
-        from sqlalchemy import select
-
         stmt = (
             select(
                 Channel.name.label("campaign_name"),
@@ -117,35 +71,23 @@ class DashboardRepository:
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
-            .where(
-                *_base_filters(
-                    project_id=project_id,
-                    start_date=start_date,
-                    end_date=end_date,
-                    source=source,
-                ),
-                Interaction.channel_id.isnot(None),
-            )
-            .group_by(Channel.name)
         )
+
+        stmt = apply_interaction_filters(stmt, **filter_kwargs)
+        stmt = stmt.where(Interaction.channel_id.isnot(None))
+        stmt = stmt.group_by(Channel.name)
 
         result = await self._session.execute(stmt)
         return list(result.all())
 
     async def get_funnel_daily_rows(
         self,
-        *,
-        project_id: UUID,
-        start_date: date,
-        end_date: date,
-        source: SourceType | None = None,
+        **filter_kwargs: Any,
     ) -> list[Any]:
         """Return funnel daily breakdown grouped by (date, campaign_name).
 
         Each row: (day, campaign_name, start_count, active_count, link_count, phone_count).
         """
-        from sqlalchemy import select
-
         day_expr = cast(Interaction.start_time, SADate)
 
         stmt = (
@@ -159,18 +101,12 @@ class DashboardRepository:
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
-            .where(
-                *_base_filters(
-                    project_id=project_id,
-                    start_date=start_date,
-                    end_date=end_date,
-                    source=source,
-                ),
-                Interaction.channel_id.isnot(None),
-            )
-            .group_by(day_expr, Channel.name)
-            .order_by(day_expr, Channel.name)
         )
+
+        stmt = apply_interaction_filters(stmt, **filter_kwargs)
+        stmt = stmt.where(Interaction.channel_id.isnot(None))
+        stmt = stmt.group_by(day_expr, Channel.name)
+        stmt = stmt.order_by(day_expr, Channel.name)
 
         result = await self._session.execute(stmt)
         return list(result.all())
@@ -178,37 +114,28 @@ class DashboardRepository:
     async def get_result_distribution_rows(
         self,
         *,
-        project_id: UUID,
-        start_date: date,
-        end_date: date,
-        source: SourceType | None = None,
-        result_call_filter: str | None = None,
-        channel_name: str | None = None,
         long_call_threshold: int | None = None,
+        **filter_kwargs: Any,
     ) -> list[Any]:
         """Return result distribution rows.
 
         Each row: (result_call_norm, total, with_conv, without_conv).
 
-        When long_call_threshold is given, adds `duration >= threshold` filter.
-        Endpoint 3 does NOT filter dialog_length > 0 (require_dialog=False).
+        When long_call_threshold is given, adds ``duration >= threshold`` filter.
+        Uses ``require_dialog=False`` so dialog_length=0 rows count as
+        "without_conversation".
+
+        The ``result_call`` filter receives special ``no_result`` handling:
+        when the list contains ``"no_result"``, it also matches NULL / empty
+        result_call values (consistent with the COALESCED grouping expression).
         """
-        from sqlalchemy import select
+        result_call_filter: list[str] | None = filter_kwargs.pop("result_call", None)
 
         result_expr = _coalesced_result_call()
 
         with_conv = func.count(case((Interaction.dialog_length > 0, 1)))
         without_conv = func.count(case((Interaction.dialog_length == 0, 1)))
 
-        conditions = _base_filters(
-            project_id=project_id,
-            start_date=start_date,
-            end_date=end_date,
-            source=source,
-            require_dialog=False,
-        )
-
-        need_channel_join = channel_name is not None
         stmt = select(
             result_expr.label("result_call_norm"),
             func.count().label("total"),
@@ -216,14 +143,16 @@ class DashboardRepository:
             without_conv.label("without_conv"),
         ).select_from(Interaction)
 
-        if need_channel_join:
-            stmt = stmt.join(Channel, Interaction.channel_id == Channel.id)
-            conditions.append(Channel.name == channel_name)
+        stmt = apply_interaction_filters(stmt, require_dialog=False, **filter_kwargs)
 
         if result_call_filter is not None:
-            if result_call_filter == "no_result":
-                from sqlalchemy import or_
+            no_result_requested = "no_result" in result_call_filter
+            normal_values = [v for v in result_call_filter if v != "no_result"]
 
+            conditions: list[Any] = []
+            if normal_values:
+                conditions.append(Interaction.result_call.in_(normal_values))
+            if no_result_requested:
                 conditions.append(
                     or_(
                         Interaction.result_call.is_(None),
@@ -231,13 +160,13 @@ class DashboardRepository:
                         Interaction.result_call == "no_result",
                     )
                 )
-            else:
-                conditions.append(Interaction.result_call == result_call_filter)
+            if conditions:
+                stmt = stmt.where(or_(*conditions))
 
         if long_call_threshold is not None:
-            conditions.append(Interaction.duration >= long_call_threshold)
+            stmt = stmt.where(Interaction.duration >= long_call_threshold)
 
-        stmt = stmt.where(*conditions).group_by(result_expr)
+        stmt = stmt.group_by(result_expr)
 
         result = await self._session.execute(stmt)
         return list(result.all())
