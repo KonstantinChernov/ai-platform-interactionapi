@@ -1,12 +1,13 @@
 """Dashboard statistics API endpoints."""
 
 from datetime import date
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import DbSession
-from app.infra.db.models.enums import SourceType
+from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
 from app.schemas.common import ErrorResponse
 from app.schemas.dashboard import (
     CampaignStatisticsResponse,
@@ -16,6 +17,112 @@ from app.schemas.dashboard import (
 from app.services.dashboard import DashboardService
 
 router = APIRouter(prefix="/interactions/dashboard", tags=["Dashboard Statistics"])
+
+
+async def _get_dashboard_filter_params(
+    project_id: UUID = Query(..., description="Project ID (required)"),
+    start_date: date | None = Query(default=None, description="Start date (default: today)"),
+    end_date: date | None = Query(default=None, description="End date (default: today)"),
+    source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
+    dialog_type: DialogType | None = Query(default=None, description="Filter by dialog type (RASA/LLM)"),
+    channel_id: UUID | None = Query(default=None, description="Filter by channel ID"),
+    phone_number: str | None = Query(
+        default=None,
+        max_length=50,
+        description="Filter by phone number (partial freetext search, case-insensitive)",
+    ),
+    status: str | None = Query(default=None, max_length=50, description="Filter by status"),
+    result_call: list[str] | None = Query(
+        default=None, description="Filter by result_call (multi-select, exact match)"
+    ),
+    is_autoban: bool | None = Query(default=None, description="Filter by autoban flag (LLM only)"),
+    is_autocensor: bool | None = Query(default=None, description="Filter by autocensor flag (LLM only)"),
+    language: LanguageType | None = Query(default=None, description="Filter by language (RU/UZ)"),
+    dialog_length: int | None = Query(default=None, ge=0, description="Filter by exact dialog_length value"),
+    dialog_length_min: int | None = Query(
+        default=None, ge=0, description="Filter by minimum dialog_length (phrase count)"
+    ),
+    dialog_length_max: int | None = Query(
+        default=None, ge=0, description="Filter by maximum dialog_length (phrase count)"
+    ),
+    is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
+    is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
+    channel_name: list[str] | None = Query(
+        default=None,
+        description="Filter by channel name (multi-select, exact match against channel.name)",
+    ),
+    tools_used: list[str] | None = Query(
+        default=None,
+        description="Filter by tools used (multi-select, interactions using ANY of the specified tools)",
+    ),
+    feedback: list[str] | None = Query(
+        default=None,
+        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+    ),
+    message_content_search: str | None = Query(
+        default=None, description="Search interactions by message content (case-insensitive partial match)"
+    ),
+    aiph_scenario_path: str | None = Query(
+        default=None, max_length=500, description="Filter by scenario path (exact match)"
+    ),
+    hangup_reason: str | None = Query(
+        default=None, max_length=100, description="Filter by hang up reason (User/Robot)"
+    ),
+    tts_score: list[int] | None = Query(
+        default=None, description="Filter by TTS score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    asr_score: list[int] | None = Query(
+        default=None, description="Filter by ASR score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    script_score: list[int] | None = Query(
+        default=None, description="Filter by Script score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    ai_score: list[int] | None = Query(
+        default=None, description="Filter by AI score (multi-select: 1=Bad, 2=Okay, 3=Good)"
+    ),
+    reviewer_id: UUID | None = Query(default=None, description="Filter by annotator/reviewer ID"),
+    type: EntityType | None = Query(default=None, description="Filter by entity type (VOICE/CHAT)"),
+    is_empty: bool = Query(
+        default=False,
+        description="When false (default), exclude empty dialogs. "
+        "When true, return all interactions including empty ones.",
+    ),
+) -> dict[str, Any]:
+    return {
+        "project_id": project_id,
+        "start_date": start_date,
+        "end_date": end_date,
+        "source": source,
+        "dialog_type": dialog_type,
+        "channel_id": channel_id,
+        "phone_number": phone_number,
+        "status": status,
+        "result_call": result_call,
+        "is_autoban": is_autoban,
+        "is_autocensor": is_autocensor,
+        "language": language,
+        "dialog_length": dialog_length,
+        "dialog_length_min": dialog_length_min,
+        "dialog_length_max": dialog_length_max,
+        "is_rag": is_rag,
+        "is_transfered_to_operator": is_transfered_to_operator,
+        "channel_name": channel_name,
+        "tools_used": tools_used,
+        "feedback": feedback,
+        "message_content_search": message_content_search,
+        "aiph_scenario_path": aiph_scenario_path,
+        "hangup_reason": hangup_reason,
+        "tts_score": tts_score,
+        "asr_score": asr_score,
+        "script_score": script_score,
+        "ai_score": ai_score,
+        "reviewer_id": reviewer_id,
+        "type": type,
+        "is_empty": is_empty,
+    }
+
+
+DashboardFilterParams = Annotated[dict[str, Any], Depends(_get_dashboard_filter_params)]
 
 
 @router.get(
@@ -31,23 +138,15 @@ router = APIRouter(prefix="/interactions/dashboard", tags=["Dashboard Statistics
 )
 async def get_campaign_statistics(
     db: DbSession,
-    project_id: UUID = Query(..., description="Project ID (required)"),
-    start_date: date | None = Query(default=None, description="Start date (default: today)"),
-    end_date: date | None = Query(default=None, description="End date (default: today)"),
-    source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
-    channel_name: list[str] | None = Query(default=None, description="Filter by channel/campaign name(s)"),
+    filter_params: DashboardFilterParams,
     long_call_threshold: int = Query(
         default=120, ge=0, description="Duration threshold (seconds) for long interactions"
     ),
 ) -> CampaignStatisticsResponse:
     service = DashboardService(db)
     return await service.get_campaign_statistics(
-        project_id=project_id,
-        start_date=start_date,
-        end_date=end_date,
-        source=source,
-        channel_names=channel_name,
         long_call_threshold=long_call_threshold,
+        **filter_params,
     )
 
 
@@ -64,18 +163,10 @@ async def get_campaign_statistics(
 )
 async def get_funnel_statistics(
     db: DbSession,
-    project_id: UUID = Query(..., description="Project ID (required)"),
-    start_date: date | None = Query(default=None, description="Start date (default: today)"),
-    end_date: date | None = Query(default=None, description="End date (default: today)"),
-    source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
+    filter_params: DashboardFilterParams,
 ) -> FunnelStatisticsResponse:
     service = DashboardService(db)
-    return await service.get_funnel_statistics(
-        project_id=project_id,
-        start_date=start_date,
-        end_date=end_date,
-        source=source,
-    )
+    return await service.get_funnel_statistics(**filter_params)
 
 
 @router.get(
@@ -90,26 +181,13 @@ async def get_funnel_statistics(
 )
 async def get_result_statistics(
     db: DbSession,
-    project_id: UUID = Query(..., description="Project ID (required)"),
-    start_date: date | None = Query(default=None, description="Start date (default: today)"),
-    end_date: date | None = Query(default=None, description="End date (default: today)"),
-    source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
-    result_call: str | None = Query(
-        default=None,
-        description='Filter to specific result_call value (special: "no_result" matches NULL/empty)',
-    ),
-    channel_name: str | None = Query(default=None, description="Filter by campaign/channel name"),
+    filter_params: DashboardFilterParams,
     long_call_threshold: int = Query(
         default=120, ge=0, description="Duration threshold (seconds) for long interactions"
     ),
 ) -> ResultStatisticsResponse:
     service = DashboardService(db)
     return await service.get_result_statistics(
-        project_id=project_id,
-        start_date=start_date,
-        end_date=end_date,
-        source=source,
-        result_call_filter=result_call,
-        channel_name=channel_name,
         long_call_threshold=long_call_threshold,
+        **filter_params,
     )

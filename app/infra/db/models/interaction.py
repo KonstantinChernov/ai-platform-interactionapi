@@ -222,4 +222,17 @@ class Interaction(Base):
             postgresql_using="gin",
             postgresql_ops={"phone_number": "gin_trgm_ops"},
         ),
+        Index(
+            "ix_interaction_dashboard_base",
+            "project_id",
+            "start_time",
+            "source",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
+        Index(
+            "ix_interaction_proj_type_active",
+            "project_id",
+            "type",
+            postgresql_where=text("is_empty = false AND dialog_length != 0"),
+        ),
     )

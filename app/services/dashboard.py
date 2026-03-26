@@ -3,11 +3,9 @@
 from collections import defaultdict
 from datetime import UTC, date, datetime
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.infra.db.models.enums import SourceType
 from app.infra.db.repositories.dashboard import DashboardRepository
 from app.schemas.dashboard import (
     CampaignStatisticsResponse,
@@ -46,23 +44,17 @@ class DashboardService:
     async def get_campaign_statistics(
         self,
         *,
-        project_id: UUID,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        source: SourceType | None = None,
-        channel_names: list[str] | None = None,
         long_call_threshold: int = 120,
+        **filter_kwargs: Any,
     ) -> CampaignStatisticsResponse:
-        sd = start_date or _today()
-        ed = end_date or _today()
+        sd = filter_kwargs.get("start_date") or _today()
+        ed = filter_kwargs.get("end_date") or _today()
+        filter_kwargs["start_date"] = sd
+        filter_kwargs["end_date"] = ed
 
         rows = await self._repo.get_campaign_statistics_rows(
-            project_id=project_id,
-            start_date=sd,
-            end_date=ed,
-            source=source,
-            channel_names=channel_names,
             long_call_threshold=long_call_threshold,
+            **filter_kwargs,
         )
 
         campaigns = self._pivot_campaign_rows(rows)
@@ -79,8 +71,8 @@ class DashboardService:
             ),
             date_range=DateRangeResponse(start_date=sd, end_date=ed),
             filters=CampaignStatsFilters(
-                channel_name=channel_names,
-                source=source,
+                channel_name=filter_kwargs.get("channel_name"),
+                source=filter_kwargs.get("source"),
             ),
         )
 
@@ -119,18 +111,14 @@ class DashboardService:
 
     async def get_funnel_statistics(
         self,
-        *,
-        project_id: UUID,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        source: SourceType | None = None,
+        **filter_kwargs: Any,
     ) -> FunnelStatisticsResponse:
-        sd = start_date or _today()
-        ed = end_date or _today()
+        sd = filter_kwargs.get("start_date") or _today()
+        ed = filter_kwargs.get("end_date") or _today()
+        filter_kwargs["start_date"] = sd
+        filter_kwargs["end_date"] = ed
 
-        summary_rows, daily_rows = await self._fetch_funnel_data(
-            project_id=project_id, start_date=sd, end_date=ed, source=source
-        )
+        summary_rows, daily_rows = await self._fetch_funnel_data(**filter_kwargs)
 
         summary = [self._build_funnel_item(r) for r in summary_rows]
         daily = [self._build_funnel_daily_item(r) for r in daily_rows]
@@ -139,24 +127,10 @@ class DashboardService:
 
     async def _fetch_funnel_data(
         self,
-        *,
-        project_id: UUID,
-        start_date: date,
-        end_date: date,
-        source: SourceType | None,
+        **filter_kwargs: Any,
     ) -> tuple[list[Any], list[Any]]:
-        summary_rows = await self._repo.get_funnel_summary_rows(
-            project_id=project_id,
-            start_date=start_date,
-            end_date=end_date,
-            source=source,
-        )
-        daily_rows = await self._repo.get_funnel_daily_rows(
-            project_id=project_id,
-            start_date=start_date,
-            end_date=end_date,
-            source=source,
-        )
+        summary_rows = await self._repo.get_funnel_summary_rows(**filter_kwargs)
+        daily_rows = await self._repo.get_funnel_daily_rows(**filter_kwargs)
         return summary_rows, daily_rows
 
     @staticmethod
@@ -187,33 +161,18 @@ class DashboardService:
     async def get_result_statistics(
         self,
         *,
-        project_id: UUID,
-        start_date: date | None = None,
-        end_date: date | None = None,
-        source: SourceType | None = None,
-        result_call_filter: str | None = None,
-        channel_name: str | None = None,
         long_call_threshold: int = 120,
+        **filter_kwargs: Any,
     ) -> ResultStatisticsResponse:
-        sd = start_date or _today()
-        ed = end_date or _today()
+        sd = filter_kwargs.get("start_date") or _today()
+        ed = filter_kwargs.get("end_date") or _today()
+        filter_kwargs["start_date"] = sd
+        filter_kwargs["end_date"] = ed
 
-        all_rows = await self._repo.get_result_distribution_rows(
-            project_id=project_id,
-            start_date=sd,
-            end_date=ed,
-            source=source,
-            result_call_filter=result_call_filter,
-            channel_name=channel_name,
-        )
+        all_rows = await self._repo.get_result_distribution_rows(**filter_kwargs)
         long_rows = await self._repo.get_result_distribution_rows(
-            project_id=project_id,
-            start_date=sd,
-            end_date=ed,
-            source=source,
-            result_call_filter=result_call_filter,
-            channel_name=channel_name,
             long_call_threshold=long_call_threshold,
+            **filter_kwargs,
         )
 
         return ResultStatisticsResponse(
@@ -221,9 +180,9 @@ class DashboardService:
             long_interactions=self._build_result_block(long_rows),
             date_range=DateRangeResponse(start_date=sd, end_date=ed),
             filters=ResultStatsFilters(
-                result_call=result_call_filter,
-                channel_name=channel_name,
-                source=source,
+                result_call=filter_kwargs.get("result_call"),
+                channel_name=filter_kwargs.get("channel_name"),
+                source=filter_kwargs.get("source"),
             ),
         )
 

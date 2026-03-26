@@ -196,16 +196,46 @@ class TestDashboardServiceCampaignStats:
                 project_id=PROJECT_ID,
                 start_date=date(2026, 1, 1),
                 end_date=date(2026, 1, 31),
-                channel_names=["camp_x"],
+                channel_name=["camp_x"],
                 source=SourceType.ROBOT,
             )
 
         mock_repo.assert_called_once()
         call_kwargs = mock_repo.call_args.kwargs
-        assert call_kwargs["channel_names"] == ["camp_x"]
+        assert call_kwargs["channel_name"] == ["camp_x"]
         assert call_kwargs["source"] == SourceType.ROBOT
         assert result.filters.channel_name == ["camp_x"]
         assert result.filters.source == SourceType.ROBOT
+
+    @pytest.mark.asyncio
+    async def test_get_campaign_statistics_forwards_all_filters(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+        channel_id = uuid4()
+
+        with patch.object(
+            service._repo,
+            "get_campaign_statistics_rows",
+            new_callable=AsyncMock,
+            return_value=[],
+        ) as mock_repo:
+            await service.get_campaign_statistics(
+                project_id=PROJECT_ID,
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 31),
+                source=SourceType.ROBOT,
+                channel_id=channel_id,
+                status="completed",
+                language="RU",
+                is_empty=False,
+            )
+
+        call_kwargs = mock_repo.call_args.kwargs
+        assert call_kwargs["project_id"] == PROJECT_ID
+        assert call_kwargs["source"] == SourceType.ROBOT
+        assert call_kwargs["channel_id"] == channel_id
+        assert call_kwargs["status"] == "completed"
+        assert call_kwargs["language"] == "RU"
 
 
 # ==================== Service Tests: Funnel Statistics ====================
@@ -273,6 +303,33 @@ class TestDashboardServiceFunnelStats:
 
         assert result.summary == []
         assert result.daily == []
+
+    @pytest.mark.asyncio
+    async def test_get_funnel_statistics_forwards_all_filters(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+
+        with (
+            patch.object(
+                service._repo, "get_funnel_summary_rows", new_callable=AsyncMock, return_value=[]
+            ) as mock_summary,
+            patch.object(service._repo, "get_funnel_daily_rows", new_callable=AsyncMock, return_value=[]) as mock_daily,
+        ):
+            await service.get_funnel_statistics(
+                project_id=PROJECT_ID,
+                start_date=date(2026, 1, 1),
+                end_date=date(2026, 1, 31),
+                source=SourceType.ROBOT,
+                channel_name=["web"],
+                status="completed",
+            )
+
+        for mock_fn in (mock_summary, mock_daily):
+            call_kwargs = mock_fn.call_args.kwargs
+            assert call_kwargs["project_id"] == PROJECT_ID
+            assert call_kwargs["source"] == SourceType.ROBOT
+            assert call_kwargs["channel_name"] == ["web"]
+            assert call_kwargs["status"] == "completed"
 
 
 # ==================== Service Tests: Result Statistics ====================
@@ -342,20 +399,20 @@ class TestDashboardServiceResultStats:
         ) as mock_repo:
             result = await service.get_result_statistics(
                 project_id=PROJECT_ID,
-                result_call_filter="no_result",
-                channel_name="camp_x",
+                result_call=["no_result"],
+                channel_name=["camp_x"],
                 source=SourceType.OPERATOR,
                 long_call_threshold=60,
             )
 
         for call in mock_repo.call_args_list:
             kwargs = call.kwargs
-            assert kwargs["result_call_filter"] == "no_result"
-            assert kwargs["channel_name"] == "camp_x"
+            assert kwargs["result_call"] == ["no_result"]
+            assert kwargs["channel_name"] == ["camp_x"]
             assert kwargs["source"] == SourceType.OPERATOR
 
-        assert result.filters.result_call == "no_result"
-        assert result.filters.channel_name == "camp_x"
+        assert result.filters.result_call == ["no_result"]
+        assert result.filters.channel_name == ["camp_x"]
         assert result.filters.source == SourceType.OPERATOR
 
 
@@ -448,7 +505,7 @@ class TestCampaignStatisticsEndpoint:
             )
             assert response.status_code == 200
             call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
-            assert call_kwargs["channel_names"] == ["a", "b"]
+            assert call_kwargs["channel_name"] == ["a", "b"]
 
     @pytest.mark.asyncio
     async def test_long_call_threshold_forwarded(self, test_client: AsyncClient) -> None:
@@ -476,6 +533,104 @@ class TestCampaignStatisticsEndpoint:
             call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
             assert call_kwargs["start_date"] == date(2026, 1, 1)
             assert call_kwargs["end_date"] == date(2026, 1, 31)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "param,value",
+        [
+            ("dialog_type", "INVALID"),
+            ("language", "INVALID"),
+            ("type", "INVALID"),
+        ],
+    )
+    async def test_invalid_enum_values_return_400(self, test_client: AsyncClient, param: str, value: str) -> None:
+        response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&{param}={value}")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "param,value,expected_key,expected_value",
+        [
+            ("dialog_type", "LLM", "dialog_type", "LLM"),
+            ("language", "RU", "language", "RU"),
+            ("type", "VOICE", "type", "VOICE"),
+            ("status", "completed", "status", "completed"),
+            ("phone_number", "12345", "phone_number", "12345"),
+            ("is_autoban", "true", "is_autoban", True),
+            ("is_rag", "false", "is_rag", False),
+            ("dialog_length", "5", "dialog_length", 5),
+            ("dialog_length_min", "2", "dialog_length_min", 2),
+            ("dialog_length_max", "10", "dialog_length_max", 10),
+            ("is_transfered_to_operator", "true", "is_transfered_to_operator", True),
+            ("aiph_scenario_path", "/test/path", "aiph_scenario_path", "/test/path"),
+            ("hangup_reason", "User", "hangup_reason", "User"),
+            ("is_empty", "true", "is_empty", True),
+        ],
+    )
+    async def test_new_filter_params_forwarded(
+        self,
+        test_client: AsyncClient,
+        param: str,
+        value: str,
+        expected_key: str,
+        expected_value: Any,
+    ) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&{param}={value}")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs[expected_key] == expected_value
+
+    @pytest.mark.asyncio
+    async def test_channel_id_forwarded(self, test_client: AsyncClient) -> None:
+        cid = uuid4()
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&channel_id={cid}")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["channel_id"] == cid
+
+    @pytest.mark.asyncio
+    async def test_reviewer_id_forwarded(self, test_client: AsyncClient) -> None:
+        rid = uuid4()
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&reviewer_id={rid}")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["reviewer_id"] == rid
+
+    @pytest.mark.asyncio
+    async def test_list_filters_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_campaign_statistics.return_value = _make_campaign_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}"
+                "&tools_used=tool_a&tools_used=tool_b"
+                "&feedback=good&feedback=bad"
+                "&result_call=link+provided&result_call=no_result"
+                "&tts_score=1&tts_score=3"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
+            assert call_kwargs["tools_used"] == ["tool_a", "tool_b"]
+            assert call_kwargs["feedback"] == ["good", "bad"]
+            assert call_kwargs["result_call"] == ["link provided", "no_result"]
+            assert call_kwargs["tts_score"] == [1, 3]
 
 
 # ==================== API-Level Tests: Funnel Statistics ====================
@@ -549,6 +704,53 @@ class TestFunnelStatisticsEndpoint:
             call_kwargs = mock_service.get_funnel_statistics.call_args.kwargs
             assert call_kwargs["source"] == SourceType.OPERATOR
 
+    @pytest.mark.asyncio
+    async def test_channel_name_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = _make_funnel_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}&channel_name=web_cpc&channel_name=sms"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_funnel_statistics.call_args.kwargs
+            assert call_kwargs["channel_name"] == ["web_cpc", "sms"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "param,value,expected_key,expected_value",
+        [
+            ("dialog_type", "LLM", "dialog_type", "LLM"),
+            ("status", "completed", "status", "completed"),
+            ("is_autoban", "true", "is_autoban", True),
+            ("type", "CHAT", "type", "CHAT"),
+        ],
+    )
+    async def test_new_filter_params_forwarded(
+        self,
+        test_client: AsyncClient,
+        param: str,
+        value: str,
+        expected_key: str,
+        expected_value: Any,
+    ) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = _make_funnel_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}&{param}={value}")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_funnel_statistics.call_args.kwargs
+            assert call_kwargs[expected_key] == expected_value
+
+    @pytest.mark.asyncio
+    async def test_invalid_dialog_type_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}&dialog_type=INVALID")
+        assert response.status_code == 400
+
 
 # ==================== API-Level Tests: Result Statistics ====================
 
@@ -607,7 +809,21 @@ class TestResultStatisticsEndpoint:
             assert data["all_interactions"]["data"][0]["result_call"] == "link provided"
 
     @pytest.mark.asyncio
-    async def test_result_call_filter_forwarded(self, test_client: AsyncClient) -> None:
+    async def test_result_call_list_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&result_call=no_result&result_call=link+provided"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_result_statistics.call_args.kwargs
+            assert call_kwargs["result_call"] == ["no_result", "link provided"]
+
+    @pytest.mark.asyncio
+    async def test_result_call_single_value_backward_compatible(self, test_client: AsyncClient) -> None:
         with pytest.MonkeyPatch.context() as mp:
             mock_service = AsyncMock()
             mock_service.get_result_statistics.return_value = _make_result_response()
@@ -616,19 +832,21 @@ class TestResultStatisticsEndpoint:
             response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&result_call=no_result")
             assert response.status_code == 200
             call_kwargs = mock_service.get_result_statistics.call_args.kwargs
-            assert call_kwargs["result_call_filter"] == "no_result"
+            assert call_kwargs["result_call"] == ["no_result"]
 
     @pytest.mark.asyncio
-    async def test_channel_name_filter_forwarded(self, test_client: AsyncClient) -> None:
+    async def test_channel_name_list_forwarded(self, test_client: AsyncClient) -> None:
         with pytest.MonkeyPatch.context() as mp:
             mock_service = AsyncMock()
             mock_service.get_result_statistics.return_value = _make_result_response()
             mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
 
-            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&channel_name=web_cpc")
+            response = await test_client.get(
+                f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&channel_name=web_cpc&channel_name=sms"
+            )
             assert response.status_code == 200
             call_kwargs = mock_service.get_result_statistics.call_args.kwargs
-            assert call_kwargs["channel_name"] == "web_cpc"
+            assert call_kwargs["channel_name"] == ["web_cpc", "sms"]
 
     @pytest.mark.asyncio
     async def test_long_call_threshold_forwarded(self, test_client: AsyncClient) -> None:
@@ -645,6 +863,41 @@ class TestResultStatisticsEndpoint:
     @pytest.mark.asyncio
     async def test_source_filter_invalid(self, test_client: AsyncClient) -> None:
         response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&source=INVALID")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "param,value,expected_key,expected_value",
+        [
+            ("dialog_type", "LLM", "dialog_type", "LLM"),
+            ("status", "completed", "status", "completed"),
+            ("is_autoban", "true", "is_autoban", True),
+            ("type", "VOICE", "type", "VOICE"),
+            ("language", "UZ", "language", "UZ"),
+            ("is_transfered_to_operator", "true", "is_transfered_to_operator", True),
+        ],
+    )
+    async def test_new_filter_params_forwarded(
+        self,
+        test_client: AsyncClient,
+        param: str,
+        value: str,
+        expected_key: str,
+        expected_value: Any,
+    ) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&{param}={value}")
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_result_statistics.call_args.kwargs
+            assert call_kwargs[expected_key] == expected_value
+
+    @pytest.mark.asyncio
+    async def test_invalid_uuid_channel_id_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_RESULT}?project_id={PROJECT_ID}&channel_id=not-a-uuid")
         assert response.status_code == 400
 
 
@@ -732,4 +985,26 @@ class TestEdgeCases:
     @pytest.mark.asyncio
     async def test_negative_long_call_threshold_returns_400(self, test_client: AsyncClient) -> None:
         response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&long_call_threshold=-1")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_result_stats_filters_echo_list_types(self) -> None:
+        filters = ResultStatsFilters(
+            result_call=["no_result", "link provided"],
+            channel_name=["web_cpc"],
+            source=SourceType.ROBOT,
+        )
+        assert filters.result_call == ["no_result", "link provided"]
+        assert filters.channel_name == ["web_cpc"]
+
+    @pytest.mark.asyncio
+    async def test_result_stats_filters_echo_none(self) -> None:
+        filters = ResultStatsFilters()
+        assert filters.result_call is None
+        assert filters.channel_name is None
+        assert filters.source is None
+
+    @pytest.mark.asyncio
+    async def test_invalid_reviewer_id_returns_400(self, test_client: AsyncClient) -> None:
+        response = await test_client.get(f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}&reviewer_id=not-a-uuid")
         assert response.status_code == 400
