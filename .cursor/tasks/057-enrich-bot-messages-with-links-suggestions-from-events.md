@@ -91,6 +91,62 @@ At read time (in `InteractionService._build_message_responses` or a helper), for
 3. For each BOT message with an `aiph_message_id`, look up its `reply_id` via the uuid mapping, then look up links/suggestions for that `reply_id`
 4. Merge found links/suggestions into the message's `meta_data` (as entries with `type: "links"` / `type: "suggestions"`) **before** passing to `normalize_llm_message_metadata`
 
+## Additional enrichment: extract `rag_tool` request from `tool_call` entries
+
+### Context
+
+`tool_call` entries in per-message `meta_data` carry the raw invocation string. For `rag_tool` calls, this contains the user query that was sent to the knowledge base:
+
+```json
+{
+  "data": "Action: rag_tool(\"что надо для открытия карты\")",
+  "type": "tool_call",
+  "timestamp": "2026-03-26T14:46:04.228864+00:00"
+}
+```
+
+Currently the normalizer only uses `tool_call` entries for their **index** (to select the correct thought). The actual content is discarded. We need to parse the argument from `rag_tool(...)` and expose it as a top-level `request` field in the normalized metadata output.
+
+### Parsing rule
+
+Pattern in `tool_call` data: `Action: rag_tool("<query_text>")`
+
+Extract `<query_text>` (the content between the parenthesized quotes). Use a regex like:
+```python
+_RAG_TOOL_CALL_RE = re.compile(r'Action:\s*rag_tool\("(.+?)"\)', re.DOTALL)
+```
+
+### Output structure change
+
+The extracted query is added as a **root-level `request` key** in the normalized metadata dict. The `rag_tool` field stays unchanged (parsed response data only).
+
+**Before:**
+```json
+{
+  "thought": "User wants to know about cards.",
+  "rag_tool": [{"question": "Q", "answer": "A"}],
+  "tools_used": ["rag_tool"]
+}
+```
+
+**After:**
+```json
+{
+  "thought": "User wants to know about cards.",
+  "request": "что надо для открытия карты",
+  "rag_tool": [{"question": "Q", "answer": "A"}],
+  "tools_used": ["rag_tool"]
+}
+```
+
+If there is no `rag_tool(...)` call in any `tool_call` entry, no `request` key is added.
+
+### Where to implement
+
+This is a **metadata normalizer** change — affects `app/services/metadata_normalizer.py` and `tests/test_metadata_normalizer.py`.
+
+In the normalizer loop, when processing `tool_call` entries, additionally check if the `data` matches the `rag_tool(...)` pattern and capture the request string. After the loop, if a request was captured, set `result["request"] = captured_request`.
+
 ## Scope
 
 - Read-time enrichment only — no DB migration.
@@ -98,13 +154,16 @@ At read time (in `InteractionService._build_message_responses` or a helper), for
 - Only enrich BOT messages that have an `aiph_message_id`.
 - Use both `"ChatObject sent"` (snake_case) and `"Action published"` (camelCase) events as sources. `ChatObject sent` data takes priority; `Action published` fills gaps when the transport-layer event is absent.
 - If links/suggestions are already present in the message's `meta_data`, do NOT overwrite (avoid duplication if ingestion is fixed later).
+- Extract `rag_tool` request from `tool_call` entries in the metadata normalizer.
 
 ## Affected files (expected)
 
 | File | Action |
 |------|--------|
 | `app/services/interaction.py` | Add event-scanning helper; call it in `_build_message_responses` for LLM |
+| `app/services/metadata_normalizer.py` | Parse `rag_tool(...)` from `tool_call` entries; add root-level `request` field to normalized output |
 | `tests/test_interactions.py` | Add unit/integration tests for enrichment logic |
+| `tests/test_metadata_normalizer.py` | Add tests for `rag_tool` request extraction from `tool_call` data |
 
 ## Algorithm sketch
 
@@ -232,6 +291,8 @@ for m in messages:
 5. Non-LLM interactions are not affected.
 6. Works correctly when `events` is `null`, empty, or has no `reply_action` entries.
 7. Bot messages without a matching `reply_action` remain unchanged.
+8. When a `tool_call` entry contains `Action: rag_tool("...")`, the extracted query appears as a root-level `request` key in the normalized metadata dict.
+9. When no `rag_tool(...)` call is found in `tool_call` entries, no `request` key is added.
 
 ## Test requirements
 
@@ -244,6 +305,11 @@ for m in messages:
 - Edge case: `reply_action` event with malformed JSON `payload` → graceful fallback (keep raw string).
 - Unit test: `Action published` (camelCase) events as the only source → `links`/`suggestions` are still extracted correctly.
 - Unit test: Both `ChatObject sent` and `Action published` present for the same `reply_id` → `ChatObject sent` data takes priority (no overwrite).
+- Unit test: `tool_call` with `Action: rag_tool("query text")` → normalized output has `request: "query text"` at root level, `rag_tool` value unchanged.
+- Unit test: `tool_call` without `rag_tool(...)` pattern (e.g. `"Action: operator()"`) → no `request` key.
+- Unit test: No `tool_call` entries at all → no `request` key.
+- Unit test: `tool_call` with `rag_tool(...)` but no `rag_tool` response entry → `request` is still extracted.
+- Edge case: Malformed `rag_tool(` invocation (missing closing quote/paren) → no `request` extracted, no crash.
 
 ## Risks
 
