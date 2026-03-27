@@ -1,5 +1,6 @@
 """Tests for Interactions API endpoints."""
 
+import json
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
 from typing import Any
@@ -6800,3 +6801,565 @@ async def test_get_interaction_llm_normalized_metadata_via_api(
     user_md = msgs[1]["meta_data"]
     assert user_md["censor"] == {"is_valid": True, "reasons": []}
     assert user_md["tools_used"] == ["censor"]
+
+
+# ==================== Event Enrichment Tests ====================
+
+
+class TestExtractReplyActionsFromEvents:
+    """Unit tests for _extract_reply_actions_from_events."""
+
+    _UUID_MSG1 = "11111111-1111-1111-1111-111111111111"
+    _UUID_MSG2 = "22222222-2222-2222-2222-222222222222"
+    _UUID_MSG3 = "33333333-3333-3333-3333-333333333333"
+    _UUID_REPLY1 = "aaaa0000-0000-0000-0000-000000000001"
+    _UUID_REPLY2 = "aaaa0000-0000-0000-0000-000000000002"
+    _UUID_REPLY3 = "aaaa0000-0000-0000-0000-000000000003"
+
+    def test_none_events_returns_empty(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        assert _extract_reply_actions_from_events(None) == {}
+
+    def test_empty_events_returns_empty(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        assert _extract_reply_actions_from_events([]) == {}
+
+    def test_chatobject_sent_links_and_suggestions(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_MSG1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"title": "T", "value": "U"}], "version": "1"}),
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "suggestions",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"value": "How?"}], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert self._UUID_MSG1 in result
+        assert result[self._UUID_MSG1]["links"] == {"data": [{"title": "T", "value": "U"}], "version": "1"}
+        assert result[self._UUID_MSG1]["suggestions"] == {"data": [{"value": "How?"}], "version": "1"}
+
+    def test_action_published_camelcase_events(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": {"value": self._UUID_REPLY2},
+                        "replyAiMessageToChat": {"uuid": {"value": self._UUID_MSG2}},
+                    }
+                },
+            },
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": {"value": self._UUID_REPLY2},
+                        "replyAction": {
+                            "type": "links",
+                            "payload": json.dumps({"data": [{"title": "L", "value": "V"}], "version": "1"}),
+                        },
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert self._UUID_MSG2 in result
+        assert result[self._UUID_MSG2]["links"] == {"data": [{"title": "L", "value": "V"}], "version": "1"}
+
+    def test_chatobject_sent_takes_priority_over_action_published(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_MSG3,
+                        "reply_id": self._UUID_REPLY3,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY3,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"title": "Priority", "value": "P"}], "version": "1"}),
+                    }
+                },
+            },
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": {"value": self._UUID_REPLY3},
+                        "replyAction": {
+                            "type": "links",
+                            "payload": json.dumps({"data": [{"title": "Fallback", "value": "F"}], "version": "1"}),
+                        },
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert result[self._UUID_MSG3]["links"] == {"data": [{"title": "Priority", "value": "P"}], "version": "1"}
+
+    def test_only_links_no_suggestions(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        msg_uuid = "44444444-4444-4444-4444-444444444444"
+        reply_id = "aaaa0000-0000-0000-0000-000000000004"
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {"uuid": msg_uuid, "reply_id": reply_id, "object_type": "ai_message"},
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": reply_id,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert "links" in result[msg_uuid]
+        assert "suggestions" not in result[msg_uuid]
+
+    def test_bot_message_without_reply_action_not_in_result(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        msg_uuid = "55555555-5555-5555-5555-555555555555"
+        reply_id = "aaaa0000-0000-0000-0000-000000000005"
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {"uuid": msg_uuid, "reply_id": reply_id, "object_type": "ai_message"},
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert msg_uuid not in result
+
+    def test_multiple_bot_messages_different_reply_ids(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        msg_uuid6 = "66666666-6666-6666-6666-666666666666"
+        msg_uuid7 = "77777777-7777-7777-7777-777777777777"
+        reply_id6 = "aaaa0000-0000-0000-0000-000000000006"
+        reply_id7 = "aaaa0000-0000-0000-0000-000000000007"
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {"chat_object": {"uuid": msg_uuid6, "reply_id": reply_id6, "object_type": "ai_message"}},
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {"chat_object": {"uuid": msg_uuid7, "reply_id": reply_id7, "object_type": "ai_message"}},
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": reply_id6,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"title": "L6"}], "version": "1"}),
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "suggestions",
+                        "reply_id": reply_id7,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"value": "S7"}], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert result[msg_uuid6]["links"] == {"data": [{"title": "L6"}], "version": "1"}
+        assert "suggestions" not in result[msg_uuid6]
+        assert result[msg_uuid7]["suggestions"] == {"data": [{"value": "S7"}], "version": "1"}
+        assert "links" not in result[msg_uuid7]
+
+    def test_malformed_json_payload_returns_raw_string(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        msg_uuid = "88888888-8888-8888-8888-888888888888"
+        reply_id = "aaaa0000-0000-0000-0000-000000000008"
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {"chat_object": {"uuid": msg_uuid, "reply_id": reply_id, "object_type": "ai_message"}},
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": reply_id,
+                        "object_type": "reply_action",
+                        "payload": "not valid json {{{",
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert result[msg_uuid]["links"] == "not valid json {{{"
+
+    def test_non_dict_events_skipped(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        events: list[Any] = ["not a dict", 42, None]
+        assert _extract_reply_actions_from_events(events) == {}
+
+    def test_action_published_reply_id_as_string(self) -> None:
+        from app.services.interaction import _extract_reply_actions_from_events
+
+        msg_uuid = "99999999-9999-9999-9999-999999999999"
+        reply_id = "aaaa0000-0000-0000-0000-000000000009"
+        events: list[dict[str, Any]] = [
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": reply_id,
+                        "replyAiMessageToChat": {"uuid": msg_uuid},
+                    }
+                },
+            },
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": reply_id,
+                        "replyAction": {
+                            "type": "suggestions",
+                            "payload": json.dumps({"data": [{"value": "S9"}], "version": "1"}),
+                        },
+                    }
+                },
+            },
+        ]
+        result = _extract_reply_actions_from_events(events)
+        assert result[msg_uuid]["suggestions"] == {"data": [{"value": "S9"}], "version": "1"}
+
+
+class TestBuildMessageResponsesEnrichment:
+    """Tests for _build_message_responses with event-based enrichment."""
+
+    _UUID_BOT1 = "e6bef0a5-5bbc-4a8f-a440-d48708f4a9a0"
+    _UUID_BOT2 = "f7cef1b6-6ccd-5b9f-b551-e59819f5bab1"
+    _UUID_REPLY1 = "a1a1a1a1-1111-1111-1111-111111111111"
+    _UUID_REPLY2 = "b2b2b2b2-2222-2222-2222-222222222222"
+
+    @staticmethod
+    def _make_mock_message(**overrides: Any) -> MagicMock:
+        defaults: dict[str, Any] = {
+            "id": 1,
+            "aiph_message_id": None,
+            "message_time": datetime(2024, 1, 1, 12, 0, 0),
+            "role": SpeakerRole.BOT,
+            "content": "Hello",
+            "meta_data": None,
+            "feedback": None,
+            "rating": None,
+        }
+        defaults.update(overrides)
+        m = MagicMock()
+        for k, v in defaults.items():
+            setattr(m, k, v)
+        return m
+
+    def test_bot_message_enriched_with_links_suggestions(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_BOT1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"title": "T", "value": "U"}], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Explain."},
+        ]
+        msg = self._make_mock_message(aiph_message_id=self._UUID_BOT1, meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=events)
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["links"] == {"data": [{"title": "T", "value": "U"}], "version": "1"}
+        assert md["thought"] == "Explain."
+
+    def test_bot_message_without_aiph_message_id_not_enriched(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_BOT1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    },
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        msg = self._make_mock_message(aiph_message_id=None, meta_data=None)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=events)
+        assert result[0].meta_data is None
+
+    def test_no_duplication_when_links_already_in_metadata(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_BOT1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"title": "New", "value": "N"}], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        existing_links = {"data": [{"title": "Existing", "value": "E"}], "version": "1"}
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Already has links."},
+            {"type": "links", "data": json.dumps(existing_links)},
+        ]
+        msg = self._make_mock_message(aiph_message_id=self._UUID_BOT1, meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=events)
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["links"] == existing_links
+
+    def test_user_message_not_enriched(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_BOT1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "censor", "data": json.dumps({"is_valid": True, "reasons": []})},
+        ]
+        msg = self._make_mock_message(role=SpeakerRole.USER, aiph_message_id=self._UUID_BOT1, meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=events)
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert "links" not in md
+
+    def test_non_llm_not_enriched(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_BOT1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        msg = self._make_mock_message(aiph_message_id=self._UUID_BOT1, meta_data=None)
+        result = InteractionService._build_message_responses([msg], is_llm=False, events=events)
+        assert result[0].meta_data is None
+
+    def test_events_none_no_crash(self) -> None:
+        from app.services.interaction import InteractionService
+
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Safe."},
+        ]
+        msg = self._make_mock_message(aiph_message_id="cccccccc-cccc-cccc-cccc-cccccccccccc", meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=None)
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["thought"] == "Safe."
+
+    def test_enrichment_with_none_meta_data_creates_entries(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "uuid": self._UUID_BOT1,
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "ai_message",
+                    }
+                },
+            },
+            {
+                "name": "ChatObject sent",
+                "payload": {
+                    "chat_object": {
+                        "type": "links",
+                        "reply_id": self._UUID_REPLY1,
+                        "object_type": "reply_action",
+                        "payload": json.dumps({"data": [{"title": "L", "value": "V"}], "version": "1"}),
+                    }
+                },
+            },
+        ]
+        msg = self._make_mock_message(aiph_message_id=self._UUID_BOT1, meta_data=None)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=events)
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["links"] == {"data": [{"title": "L", "value": "V"}], "version": "1"}
+
+    def test_action_published_only_source_enriches(self) -> None:
+        from app.services.interaction import InteractionService
+
+        events: list[dict[str, Any]] = [
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": {"value": self._UUID_REPLY2},
+                        "replyAiMessageToChat": {"uuid": {"value": self._UUID_BOT2}},
+                    }
+                },
+            },
+            {
+                "name": "Action published",
+                "payload": {
+                    "action": {
+                        "replyId": {"value": self._UUID_REPLY2},
+                        "replyAction": {
+                            "type": "suggestions",
+                            "payload": json.dumps({"data": [{"value": "Q?"}], "version": "1"}),
+                        },
+                    }
+                },
+            },
+        ]
+        raw_meta: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: AP only."},
+        ]
+        msg = self._make_mock_message(aiph_message_id=self._UUID_BOT2, meta_data=raw_meta)
+        result = InteractionService._build_message_responses([msg], is_llm=True, events=events)
+        md = result[0].meta_data
+        assert isinstance(md, dict)
+        assert md["suggestions"] == {"data": [{"value": "Q?"}], "version": "1"}

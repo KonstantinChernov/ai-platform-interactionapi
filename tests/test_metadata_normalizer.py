@@ -408,3 +408,92 @@ class TestComplexScenarios:
         result = normalize_llm_message_metadata(raw)
         assert isinstance(result, dict)
         assert result["thought"] == "42"
+
+
+class TestRagToolRequestExtraction:
+    """Extract rag_tool request query from tool_call entries."""
+
+    def test_rag_tool_call_extracts_request(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: User wants card info."},
+            {"type": "tool_call", "data": 'Action: rag_tool("что надо для открытия карты")'},
+            {"type": "rag_tool", "data": json.dumps([{"question": "Q", "answer": "A"}])},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["request"] == "что надо для открытия карты"
+        assert result["rag_tool"] == [{"question": "Q", "answer": "A"}]
+
+    def test_no_rag_tool_call_no_request(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Greeting."},
+            {"type": "tool_call", "data": "Action: operator()"},
+            {"type": "operator", "data": json.dumps({"data": [], "version": 1})},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert "request" not in result
+
+    def test_no_tool_call_entries_no_request(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Just thinking."},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert "request" not in result
+
+    def test_rag_tool_call_without_response_still_extracts_request(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Searching."},
+            {"type": "tool_call", "data": 'Action: rag_tool("search query")'},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["request"] == "search query"
+        assert "rag_tool" not in result
+
+    def test_malformed_rag_tool_call_no_request(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Broken."},
+            {"type": "tool_call", "data": 'Action: rag_tool("missing closing paren'},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert "request" not in result
+
+    def test_malformed_rag_tool_call_missing_quote(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Broken."},
+            {"type": "tool_call", "data": "Action: rag_tool(no quotes)"},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert "request" not in result
+
+    def test_rag_tool_request_with_full_scenario(self) -> None:
+        """Full scenario: thought + tool_call with rag_tool + rag_tool response."""
+        rag_docs = [
+            {"question": "Какие проценты по кредиту", "answer": "Ставка — от 28%."},
+        ]
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Explain credit options."},
+            {"type": "tool_call", "data": 'Action: rag_tool("какие проценты по кредиту")'},
+            {"type": "rag_tool", "data": json.dumps(rag_docs)},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["thought"] == "Explain credit options."
+        assert result["request"] == "какие проценты по кредиту"
+        assert result["rag_tool"] == rag_docs
+        assert result["tools_used"] == ["rag_tool"]
+
+    def test_multiple_tool_calls_first_rag_tool_wins(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "thought", "data": "Thought: Multi-tool."},
+            {"type": "tool_call", "data": 'Action: rag_tool("first query")'},
+            {"type": "tool_call", "data": 'Action: rag_tool("second query")'},
+            {"type": "rag_tool", "data": "[]"},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["request"] == "first query"

@@ -5,12 +5,14 @@ with deterministic thought selection, parsed tool payloads, and tools_used.
 """
 
 import json
+import re
 from typing import Any
 
 _TOOL_TYPES = {"rag_tool", "operator", "censor"}
 _METADATA_TYPES = {"links", "suggestions"}
 _ALL_OUTPUT_TYPES = _TOOL_TYPES | _METADATA_TYPES
 _TOOLS_USED_ORDER = ["rag_tool", "operator", "censor"]
+_RAG_TOOL_CALL_RE = re.compile(r'Action:\s*rag_tool\("(.+?)"\)', re.DOTALL)
 
 
 def normalize_llm_message_metadata(
@@ -34,6 +36,7 @@ def normalize_llm_message_metadata(
     thoughts: list[tuple[int, str]] = []
     tool_call_indices: list[int] = []
     tools_seen: set[str] = set()
+    rag_request: str | None = None
 
     for idx, entry in enumerate(raw_meta):
         if not isinstance(entry, dict):
@@ -45,6 +48,10 @@ def normalize_llm_message_metadata(
             thoughts.append((idx, entry_data))
         elif entry_type == "tool_call":
             tool_call_indices.append(idx)
+            if rag_request is None and isinstance(entry_data, str):
+                match = _RAG_TOOL_CALL_RE.search(entry_data)
+                if match:
+                    rag_request = match.group(1)
         elif entry_type in _ALL_OUTPUT_TYPES:
             result[entry_type] = _try_parse_json(entry_data)
             if entry_type in _TOOL_TYPES:
@@ -52,6 +59,9 @@ def normalize_llm_message_metadata(
 
     if thoughts:
         result["thought"] = _select_thought(thoughts, tool_call_indices)
+
+    if rag_request is not None:
+        result["request"] = rag_request
 
     tools_used = [t for t in _TOOLS_USED_ORDER if t in tools_seen]
     if tools_used:
