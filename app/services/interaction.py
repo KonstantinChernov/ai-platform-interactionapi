@@ -1,5 +1,6 @@
 """Interaction service layer for business logic."""
 
+import json
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -26,6 +27,106 @@ from app.schemas.interaction import (
     ScoreInfo,
 )
 from app.services.metadata_normalizer import normalize_llm_message_metadata
+
+
+def _try_parse_json(data: Any) -> Any:
+    if isinstance(data, str):
+        try:
+            return json.loads(data)
+        except (json.JSONDecodeError, ValueError):
+            return data
+    return data
+
+
+def _extract_reply_actions_from_events(
+    events: list[dict[str, Any]] | None,
+) -> dict[str, dict[str, Any]]:
+    """Build aiph_message_id -> {links: parsed, suggestions: parsed} from events.
+
+    Scans two event sources:
+    1. "ChatObject sent" (transport-layer, snake_case keys):
+       - object_type "ai_message": uuid -> reply_id mapping
+       - object_type "reply_action" with type "links"/"suggestions": reply_id -> parsed payload
+    2. "Action published" (dialog-manager, camelCase keys):
+       - replyAction with type "links"/"suggestions": replyId -> parsed payload
+       - replyAiMessageToChat: uuid -> replyId mapping
+
+    ChatObject sent data takes priority; Action published fills gaps.
+    """
+    if not events:
+        return {}
+
+    reply_actions: dict[str, dict[str, Any]] = {}
+    uuid_to_reply_id: dict[str, str] = {}
+
+    for evt in events:
+        if not isinstance(evt, dict):
+            continue
+        name = evt.get("name", "")
+        payload = evt.get("payload")
+        if not isinstance(payload, dict):
+            continue
+
+        if name == "ChatObject sent":
+            chat_obj = payload.get("chat_object")
+            if not isinstance(chat_obj, dict):
+                continue
+
+            obj_type = chat_obj.get("object_type", "")
+            reply_id = chat_obj.get("reply_id", "")
+
+            if obj_type == "ai_message" and reply_id:
+                uuid_val = chat_obj.get("uuid", "")
+                if uuid_val:
+                    uuid_to_reply_id[uuid_val] = reply_id
+
+            elif obj_type == "reply_action" and reply_id:
+                action_type = chat_obj.get("type", "")
+                if action_type in ("links", "suggestions"):
+                    raw_payload = chat_obj.get("payload", "")
+                    parsed = _try_parse_json(raw_payload)
+                    reply_actions.setdefault(reply_id, {})[action_type] = parsed
+
+        elif name == "Action published":
+            action = payload.get("action")
+            if not isinstance(action, dict):
+                continue
+
+            reply_id_obj = action.get("replyId")
+            reply_id = ""
+            if isinstance(reply_id_obj, dict):
+                reply_id = reply_id_obj.get("value", "")
+            elif isinstance(reply_id_obj, str):
+                reply_id = reply_id_obj
+
+            if not reply_id:
+                continue
+
+            reply_action = action.get("replyAction")
+            if isinstance(reply_action, dict):
+                action_type = reply_action.get("type", "")
+                if action_type in ("links", "suggestions"):
+                    raw_payload = reply_action.get("payload", "")
+                    parsed = _try_parse_json(raw_payload)
+                    reply_actions.setdefault(reply_id, {}).setdefault(action_type, parsed)
+
+            ai_msg = action.get("replyAiMessageToChat")
+            if isinstance(ai_msg, dict):
+                uuid_obj = ai_msg.get("uuid")
+                uuid_val = ""
+                if isinstance(uuid_obj, dict):
+                    uuid_val = uuid_obj.get("value", "")
+                elif isinstance(uuid_obj, str):
+                    uuid_val = uuid_obj
+                if uuid_val:
+                    uuid_to_reply_id.setdefault(uuid_val, reply_id)
+
+    result: dict[str, dict[str, Any]] = {}
+    for uuid_val, rid in uuid_to_reply_id.items():
+        if rid in reply_actions:
+            result[uuid_val] = reply_actions[rid]
+
+    return result
 
 
 class InteractionNotFoundError(Exception):
@@ -235,12 +336,32 @@ class InteractionService:
         return {"likes_count": likes, "dislikes_count": dislikes, "question": question}
 
     @staticmethod
-    def _build_message_responses(messages: "Sequence[Any]", is_llm: bool) -> list[MessageResponse]:
+    def _build_message_responses(
+        messages: "Sequence[Any]",
+        is_llm: bool,
+        events: list[dict[str, Any]] | None = None,
+    ) -> list[MessageResponse]:
         """Build MessageResponse list, applying LLM metadata normalization when needed."""
         if not is_llm:
             return [MessageResponse.model_validate(m) for m in messages]
+
+        enrichment = _extract_reply_actions_from_events(events) if events else {}
+
         result: list[MessageResponse] = []
         for m in messages:
+            raw_meta = m.meta_data
+
+            if m.role == SpeakerRole.BOT and m.aiph_message_id:
+                extra = enrichment.get(str(m.aiph_message_id), {})
+                if extra:
+                    if isinstance(raw_meta, list):
+                        existing_types = {e.get("type") for e in raw_meta if isinstance(e, dict)}
+                        for action_type, data in extra.items():
+                            if action_type not in existing_types:
+                                raw_meta = [*raw_meta, {"type": action_type, "data": data}]
+                    elif raw_meta is None:
+                        raw_meta = [{"type": k, "data": v} for k, v in extra.items()]
+
             result.append(
                 MessageResponse(
                     id=m.id,
@@ -248,7 +369,7 @@ class InteractionService:
                     message_time=m.message_time,
                     role=m.role,
                     content=m.content,
-                    meta_data=normalize_llm_message_metadata(m.meta_data),
+                    meta_data=normalize_llm_message_metadata(raw_meta),
                     feedback=m.feedback,
                     rating=m.rating,
                 )
@@ -284,7 +405,11 @@ class InteractionService:
         score, annotator_id = self._extract_score_and_annotator(i.quality_controls)
         msg_stats = self._compute_message_stats(i.messages)
         is_llm = i.project.dialog_type == DialogType.LLM
-        messages = self._build_message_responses(i.messages, is_llm)
+        messages = self._build_message_responses(
+            i.messages,
+            is_llm,
+            events=i.events,  # type: ignore[arg-type]
+        )
 
         return InteractionDetailResponse(
             id=i.id,
