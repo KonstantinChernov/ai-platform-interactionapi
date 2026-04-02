@@ -109,6 +109,30 @@ class InteractionRepository:
         rows = await session.execute(final)
         return [v for (v,) in rows.all()]
 
+    async def _distinct_ordered_column(
+        self,
+        session: AsyncSession,
+        column: Any,
+        filter_kwargs: dict[str, Any],
+    ) -> list[Any]:
+        """Plain ``SELECT DISTINCT … ORDER BY`` for high-cardinality columns.
+
+        Faster than the recursive CTE skip-scan when PostgreSQL can use
+        a composite partial index directly (e.g. ``result_call``).
+        """
+        model = self._get_model()
+        project_model = self._get_project_model()
+        needs_project_join = filter_kwargs.get("dialog_type") is not None
+
+        q: Any = select(column).distinct().select_from(model)
+        if needs_project_join:
+            q = q.join(project_model, model.project_id == project_model.id)
+        q = self._apply_common_filters(q, model, project_model, **filter_kwargs)
+        q = q.where(column.isnot(None))
+        q = q.order_by(column)
+        rows = await session.execute(q)
+        return [v for (v,) in rows.all()]
+
     async def _query_min_max(
         self,
         session: AsyncSession,
@@ -382,7 +406,11 @@ class InteractionRepository:
 
         Optimisations vs the naive approach:
         * Hardcoded enum values for ``source`` and ``language`` (no DB hit).
-        * Recursive CTE skip-scan for low-cardinality DISTINCT columns.
+        * Recursive CTE skip-scan for low-cardinality DISTINCT columns
+          (``status``, ``aiph_scenario_path``, ``hangup_reason``).
+        * ``result_call`` uses plain ``SELECT DISTINCT … ORDER BY`` instead
+          of skip-scan because its high cardinality causes the recursive CTE
+          to scan hundreds of thousands of rows per step on large projects.
         * Project JOIN skipped when ``dialog_type`` is not filtered.
         * ``channel_id`` and ``channel_name`` resolved via EXISTS on the small
           ``channel`` table (~9 rows) instead of a skip-scan on ``interaction``.
@@ -403,7 +431,6 @@ class InteractionRepository:
 
         skip_scan_fields: list[tuple[str, Any]] = [
             ("status", interaction_model.status),
-            ("result_call", interaction_model.result_call),
             ("aiph_scenario_path", interaction_model.aiph_scenario_path),
             ("hangup_reason", interaction_model.hangup_reason),
         ]
@@ -417,6 +444,14 @@ class InteractionRepository:
                 return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
 
             tasks.append((key, _distinct_task))
+
+        # -- result_call: plain DISTINCT (high cardinality, skip-scan is slow) --
+
+        async def _result_call_task(session: AsyncSession) -> list[Any]:
+            values = await self._distinct_ordered_column(session, interaction_model.result_call, filter_kwargs)
+            return [str(v) if isinstance(v, UUID) else float(v) if isinstance(v, Decimal) else v for v in values]
+
+        tasks.append(("result_call", _result_call_task))
 
         # -- MIN/MAX ranges on interaction table --
 
