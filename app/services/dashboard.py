@@ -1,7 +1,7 @@
 """Dashboard statistics service layer."""
 
 from collections import defaultdict
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,7 @@ from app.schemas.dashboard import (
     FunnelDailyItem,
     FunnelStatisticsResponse,
     FunnelStatItem,
+    FunnelTotals,
     ResultDistributionBlock,
     ResultDistributionItem,
     ResultDistributionTotals,
@@ -33,6 +34,10 @@ def _safe_pct(numerator: int, denominator: int) -> float:
 
 def _today() -> date:
     return datetime.now(UTC).date()
+
+
+def _two_months_ago(from_date: date) -> date:
+    return from_date - timedelta(days=60)
 
 
 class DashboardService:
@@ -113,8 +118,8 @@ class DashboardService:
         self,
         **filter_kwargs: Any,
     ) -> FunnelStatisticsResponse:
-        sd = filter_kwargs.get("start_date") or _today()
         ed = filter_kwargs.get("end_date") or _today()
+        sd = filter_kwargs.get("start_date") or _two_months_ago(ed)
         filter_kwargs["start_date"] = sd
         filter_kwargs["end_date"] = ed
 
@@ -122,8 +127,17 @@ class DashboardService:
 
         summary = [self._build_funnel_item(r) for r in summary_rows]
         daily = [self._build_funnel_daily_item(r) for r in daily_rows]
+        total_like = sum(item.like for item in summary)
+        total_dislike = sum(item.dislike for item in summary)
+        total_rated_calls = sum(row.rated_calls_count for row in summary_rows)
+        total = FunnelTotals(
+            like=total_like,
+            dislike=total_dislike,
+            rated_calls_count=total_rated_calls,
+            like_rate_percent=_safe_pct(total_like, total_like + total_dislike),
+        )
 
-        return FunnelStatisticsResponse(summary=summary, daily=daily)
+        return FunnelStatisticsResponse(summary=summary, daily=daily, total=total)
 
     async def _fetch_funnel_data(
         self,
@@ -142,6 +156,8 @@ class DashboardService:
             active_rate_percent=_safe_pct(row.active_count, row.start_count),
             link_provided_count=row.link_count,
             phone_provided_count=row.phone_count,
+            like=row.like_count,
+            dislike=row.dislike_count,
             cr_ppot_percent=_safe_pct(row.phone_count, row.start_count),
         )
 
@@ -155,6 +171,8 @@ class DashboardService:
             active_rate_percent=_safe_pct(row.active_count, row.start_count),
             link_provided_count=row.link_count,
             phone_provided_count=row.phone_count,
+            like=row.like_count,
+            dislike=row.dislike_count,
             cr_ppot_percent=_safe_pct(row.phone_count, row.start_count),
         )
 

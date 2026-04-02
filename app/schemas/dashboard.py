@@ -70,6 +70,8 @@ class FunnelStatItem(BaseModel):
     active_rate_percent: float = Field(..., ge=0.0, le=100.0)
     link_provided_count: int = Field(..., ge=0)
     phone_provided_count: int = Field(..., ge=0)
+    like: int = Field(..., ge=0)
+    dislike: int = Field(..., ge=0)
     cr_ppot_percent: float = Field(..., ge=0.0, le=100.0)
 
 
@@ -79,11 +81,21 @@ class FunnelDailyItem(FunnelStatItem):
     date: date
 
 
+class FunnelTotals(BaseModel):
+    """Overall likes/dislikes for current funnel selection."""
+
+    like: int = Field(..., ge=0)
+    dislike: int = Field(..., ge=0)
+    rated_calls_count: int = Field(..., ge=0)
+    like_rate_percent: float = Field(..., ge=0.0, le=100.0)
+
+
 class FunnelStatisticsResponse(BaseModel):
     """Response for GET /interactions/dashboard/funnel-statistics."""
 
     summary: list[FunnelStatItem]
     daily: list[FunnelDailyItem]
+    total: FunnelTotals
 
 
 # --- Endpoint 3: Result Statistics ---
