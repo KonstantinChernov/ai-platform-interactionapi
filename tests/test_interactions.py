@@ -3077,6 +3077,67 @@ class TestRasaFilterRepositoryDialogLengthRange:
         assert "<=" in sql
 
 
+class TestRasaFilterRepositoryDurationRange:
+    """Tests for duration range filter (min/max seconds) in InteractionRepository."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_list_interactions_filter_duration_min(self) -> None:
+        """get_list with duration_min produces >= filter on duration."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(duration_min=30)
+
+        sql = self._extract_sql(mock_session).lower()
+        assert "duration" in sql
+        assert ">=" in sql
+
+    @pytest.mark.asyncio
+    async def test_list_interactions_filter_duration_max(self) -> None:
+        """get_list with duration_max produces <= filter on duration."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(duration_max=120)
+
+        sql = self._extract_sql(mock_session).lower()
+        assert "duration" in sql
+        assert "<=" in sql
+
+    @pytest.mark.asyncio
+    async def test_list_interactions_filter_duration_range(self) -> None:
+        """get_list with duration_min and duration_max produces range filter."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(duration_min=30, duration_max=120)
+
+        sql = self._extract_sql(mock_session)
+        assert ">=" in sql
+        assert "<=" in sql
+        assert "duration" in sql.lower()
+
+
 class TestRasaFilterRepositoryResultCallMultiSelect:
     """Tests for result_call multi-select filter in InteractionRepository."""
 
@@ -3382,6 +3443,27 @@ class TestRasaFilterServiceForwarding:
         assert count_kw["dialog_length_max"] == 20
 
     @pytest.mark.asyncio
+    async def test_service_forwards_duration_range(self) -> None:
+        """Service.list_interactions passes duration_min/max to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(duration_min=30, duration_max=120)
+
+        list_kw = mock_repo.get_list.call_args.kwargs
+        count_kw = mock_repo.get_total_count.call_args.kwargs
+        assert list_kw["duration_min"] == 30
+        assert list_kw["duration_max"] == 120
+        assert count_kw["duration_min"] == 30
+        assert count_kw["duration_max"] == 120
+
+    @pytest.mark.asyncio
     async def test_service_forwards_result_call_list(self) -> None:
         """Service.list_interactions passes result_call as list to repo."""
         from app.services.interaction import InteractionService
@@ -3455,6 +3537,8 @@ class TestRasaFilterServiceForwarding:
         assert list_kw["hangup_reason"] is None
         assert list_kw["dialog_length_min"] is None
         assert list_kw["dialog_length_max"] is None
+        assert list_kw["duration_min"] is None
+        assert list_kw["duration_max"] is None
         assert list_kw["tts_score"] is None
         assert list_kw["asr_score"] is None
         assert list_kw["script_score"] is None
@@ -3521,6 +3605,21 @@ class TestRasaFilterAPIEndpoint:
             kw = mock_svc.list_interactions.call_args.kwargs
             assert kw["dialog_length_min"] == 5
             assert kw["dialog_length_max"] == 20
+
+    @pytest.mark.asyncio
+    async def test_duration_range_forwarded(self, test_client: AsyncClient) -> None:
+        """duration_min and duration_max query params are forwarded."""
+        with pytest.MonkeyPatch.context() as mp:
+            mock_svc = AsyncMock()
+            mock_svc.list_interactions.return_value = InteractionListResponse(items=[], total=0, offset=0, limit=20)
+            mp.setattr("app.api.interactions.InteractionService", lambda db: mock_svc)
+
+            response = await test_client.get("/interactions?duration_min=30&duration_max=120")
+
+            assert response.status_code == 200
+            kw = mock_svc.list_interactions.call_args.kwargs
+            assert kw["duration_min"] == 30
+            assert kw["duration_max"] == 120
 
     @pytest.mark.asyncio
     async def test_result_call_multi_select_forwarded(self, test_client: AsyncClient) -> None:
@@ -3617,6 +3716,8 @@ class TestRasaFilterAPIEndpoint:
             assert kw["hangup_reason"] is None
             assert kw["dialog_length_min"] is None
             assert kw["dialog_length_max"] is None
+            assert kw["duration_min"] is None
+            assert kw["duration_max"] is None
             assert kw["tts_score"] is None
             assert kw["asr_score"] is None
             assert kw["script_score"] is None
@@ -3670,6 +3771,24 @@ class TestRasaFilterAPIEndpoint:
     async def test_invalid_dialog_length_max_negative(self, test_client: AsyncClient) -> None:
         """dialog_length_max with negative value returns 400."""
         response = await test_client.get("/interactions?dialog_length_max=-5")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_duration_min_negative(self, test_client: AsyncClient) -> None:
+        """duration_min with negative value returns 400."""
+        response = await test_client.get("/interactions?duration_min=-1")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_duration_max_negative(self, test_client: AsyncClient) -> None:
+        """duration_max with negative value returns 400."""
+        response = await test_client.get("/interactions?duration_max=-1")
+        assert response.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_invalid_duration_non_integer(self, test_client: AsyncClient) -> None:
+        """duration_min with non-integer value returns 400."""
+        response = await test_client.get("/interactions?duration_min=abc")
         assert response.status_code == 400
 
     @pytest.mark.asyncio
@@ -3743,6 +3862,28 @@ class TestRasaFilterSchemaValidation:
 
         with pytest.raises(ValidationError):
             InteractionFilterParams(dialog_length_max=-1)
+
+    def test_duration_min_accepted(self) -> None:
+        from app.schemas.interaction import InteractionFilterParams
+
+        params = InteractionFilterParams(duration_min=0)
+        assert params.duration_min == 0
+
+    def test_duration_min_negative_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(duration_min=-1)
+
+    def test_duration_max_negative_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.interaction import InteractionFilterParams
+
+        with pytest.raises(ValidationError):
+            InteractionFilterParams(duration_max=-1)
 
     def test_result_call_list_accepted(self) -> None:
         from app.schemas.interaction import InteractionFilterParams
@@ -3949,6 +4090,30 @@ async def test_filter_options_endpoint_forwards_filters_to_service(
     assert kw["project_id"] == project_id
     assert kw["status"] == "completed"
     assert kw["language"] == LanguageType.RU
+
+
+@pytest.mark.asyncio
+async def test_filter_options_includes_duration_with_duration_filter(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """GET /interactions/filter-options with duration_min forwards it so duration range is scoped."""
+    project_id = uuid4()
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    filter_opts["duration"] = {"from": 30, "to": 600}
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/filter-options?project_id={project_id}&duration_min=30")
+
+    assert response.status_code == 200
+    kw = mock_service.get_filter_options.call_args.kwargs
+    assert kw["duration_min"] == 30
+    assert kw["project_id"] == project_id
+    data = response.json()
+    assert data["duration"] == {"from": 30, "to": 600}
 
 
 @pytest.mark.asyncio

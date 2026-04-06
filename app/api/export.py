@@ -59,6 +59,8 @@ async def export_dialogs(
     dialog_length_max: int | None = Query(
         default=None, ge=0, description="Filter by maximum dialog_length (phrase count)"
     ),
+    duration_min: int | None = Query(default=None, ge=0, description="Filter by minimum duration (seconds)"),
+    duration_max: int | None = Query(default=None, ge=0, description="Filter by maximum duration (seconds)"),
     is_rag: bool | None = Query(default=None, description="Filter by RAG flag (LLM only)"),
     is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred to operator flag"),
     channel_name: list[str] | None = Query(
@@ -119,6 +121,8 @@ async def export_dialogs(
         dialog_length=dialog_length,
         dialog_length_min=dialog_length_min,
         dialog_length_max=dialog_length_max,
+        duration_min=duration_min,
+        duration_max=duration_max,
         is_rag=is_rag,
         is_transfered_to_operator=is_transfered_to_operator,
         channel_name=channel_name,

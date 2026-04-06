@@ -33,6 +33,8 @@ class ExportDialogsFilterParams(BaseModel):
     dialog_length_max: int | None = Field(
         default=None, ge=0, description="Filter by maximum dialog_length (phrase count)"
     )
+    duration_min: int | None = Field(default=None, ge=0, description="Filter by minimum duration (seconds)")
+    duration_max: int | None = Field(default=None, ge=0, description="Filter by maximum duration (seconds)")
     is_rag: bool | None = Field(default=None, description="Filter by RAG flag (LLM only)")
     is_transfered_to_operator: bool | None = Field(default=None, description="Filter by transferred to operator flag")
     channel_name: list[str] | None = Field(

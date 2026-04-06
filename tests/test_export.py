@@ -772,9 +772,40 @@ async def test_export_dialogs_default_filters_none(
         assert kw["is_autocensor"] is None
         assert kw["language"] is None
         assert kw["dialog_length"] is None
+        assert kw["duration_min"] is None
+        assert kw["duration_max"] is None
         assert kw["is_rag"] is None
         assert kw["is_transfered_to_operator"] is None
         assert kw["message_content_search"] is None
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_duration_range_forwarded(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """duration_min and duration_max are forwarded to export service."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?duration_min=30&duration_max=120")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["duration_min"] == 30
+        assert kw["duration_max"] == 120
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_negative_duration_min_returns_400(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Export endpoint returns 400 for negative duration_min."""
+    response = await test_client.get("/interactions/export/dialogs?duration_min=-1")
+    assert response.status_code == 400
 
 
 # ==================== Repository get_for_export Tests ====================
@@ -882,6 +913,8 @@ class TestExportDialogsFilterParams:
         assert params.is_autocensor is None
         assert params.language is None
         assert params.dialog_length is None
+        assert params.duration_min is None
+        assert params.duration_max is None
         assert params.is_rag is None
         assert params.is_transfered_to_operator is None
         assert params.message_content_search is None
@@ -916,6 +949,14 @@ class TestExportDialogsFilterParams:
 
         with pytest.raises(ValidationError):
             ExportDialogsFilterParams(dialog_length=-1)
+
+    def test_negative_duration_min_rejected(self) -> None:
+        from pydantic import ValidationError
+
+        from app.schemas.export import ExportDialogsFilterParams
+
+        with pytest.raises(ValidationError):
+            ExportDialogsFilterParams(duration_min=-1)
 
     def test_phone_number_too_long_rejected(self) -> None:
         from pydantic import ValidationError
@@ -1021,6 +1062,8 @@ async def test_export_dialogs_new_filters_default_to_none(
         assert kw["channel_name"] is None
         assert kw["tools_used"] is None
         assert kw["feedback"] is None
+        assert kw["duration_min"] is None
+        assert kw["duration_max"] is None
 
 
 @pytest.mark.asyncio

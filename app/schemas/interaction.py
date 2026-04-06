@@ -37,6 +37,8 @@ class InteractionFilterParams(BaseModel):
     dialog_length_max: int | None = Field(
         default=None, ge=0, description="Filter by maximum dialog_length (phrase count)"
     )
+    duration_min: int | None = Field(default=None, ge=0, description="Filter by minimum duration (seconds)")
+    duration_max: int | None = Field(default=None, ge=0, description="Filter by maximum duration (seconds)")
     tts_score: list[int] | None = Field(
         default=None, description="Filter by TTS score values (multi-select: 1=Bad, 2=Okay, 3=Good)"
     )
