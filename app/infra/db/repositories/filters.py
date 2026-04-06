@@ -34,6 +34,8 @@ def apply_interaction_filters(
     dialog_length: int | None = None,
     dialog_length_min: int | None = None,
     dialog_length_max: int | None = None,
+    duration_min: int | None = None,
+    duration_max: int | None = None,
     is_rag: bool | None = None,
     is_transfered_to_operator: bool | None = None,
     channel_name: list[str] | None = None,
@@ -105,6 +107,10 @@ def apply_interaction_filters(
         query = query.where(Interaction.dialog_length >= dialog_length_min)
     if dialog_length_max is not None:
         query = query.where(Interaction.dialog_length <= dialog_length_max)
+    if duration_min is not None:
+        query = query.where(Interaction.duration >= duration_min)
+    if duration_max is not None:
+        query = query.where(Interaction.duration <= duration_max)
     if is_transfered_to_operator is not None:
         query = query.where(Interaction.is_transfered_to_operator == is_transfered_to_operator)
     if aiph_scenario_path is not None:

@@ -623,6 +623,8 @@ class TestCampaignStatisticsEndpoint:
             ("dialog_length", "5", "dialog_length", 5),
             ("dialog_length_min", "2", "dialog_length_min", 2),
             ("dialog_length_max", "10", "dialog_length_max", 10),
+            ("duration_min", "30", "duration_min", 30),
+            ("duration_max", "120", "duration_max", 120),
             ("is_transfered_to_operator", "true", "is_transfered_to_operator", True),
             ("aiph_scenario_path", "/test/path", "aiph_scenario_path", "/test/path"),
             ("hangup_reason", "User", "hangup_reason", "User"),
@@ -798,6 +800,8 @@ class TestFunnelStatisticsEndpoint:
             ("status", "completed", "status", "completed"),
             ("is_autoban", "true", "is_autoban", True),
             ("type", "CHAT", "type", "CHAT"),
+            ("duration_min", "30", "duration_min", 30),
+            ("duration_max", "120", "duration_max", 120),
         ],
     )
     async def test_new_filter_params_forwarded(
@@ -947,6 +951,8 @@ class TestResultStatisticsEndpoint:
             ("type", "VOICE", "type", "VOICE"),
             ("language", "UZ", "language", "UZ"),
             ("is_transfered_to_operator", "true", "is_transfered_to_operator", True),
+            ("duration_min", "30", "duration_min", 30),
+            ("duration_max", "120", "duration_max", 120),
         ],
     )
     async def test_new_filter_params_forwarded(
