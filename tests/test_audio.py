@@ -49,15 +49,23 @@ async def test_client(mock_minio_client: MagicMock) -> AsyncGenerator[AsyncClien
 
 
 class TestValidateFilePath:
-    """Tests for file_path validation logic."""
+    """Tests for file_path validation logic (relaxed: only security checks)."""
 
-    def test_valid_path(self) -> None:
-        """Valid YYYY-MM-DD/UUID.wav path should pass."""
+    def test_valid_uuid_path(self) -> None:
+        """Standard YYYY-MM-DD/UUID.wav path should pass."""
         validate_file_path("2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
 
-    def test_valid_path_uppercase_uuid(self) -> None:
-        """Valid path with uppercase UUID hex chars should pass."""
-        validate_file_path("2026-02-16/A23CC110-3C72-48BD-8A2B-B52DE37D3641.wav")
+    def test_valid_non_uuid_filename(self) -> None:
+        """Non-UUID filename (e.g. telephony call-ID) should pass."""
+        validate_file_path("2026-03-31/2F00HGR15ALKCEF05U45B682LAES00027U.wav")
+
+    def test_valid_arbitrary_filename(self) -> None:
+        """Arbitrary filename should pass."""
+        validate_file_path("some-folder/recording_001.mp3")
+
+    def test_valid_deep_path(self) -> None:
+        """Multi-segment path without traversal should pass."""
+        validate_file_path("extra/2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
 
     def test_directory_traversal_rejected(self) -> None:
         """Path with .. should be rejected."""
@@ -69,54 +77,19 @@ class TestValidateFilePath:
         with pytest.raises(AudioFilePathValidationError, match="Directory traversal"):
             validate_file_path("2026-02-16/../etc/passwd")
 
-    def test_invalid_format_no_slash(self) -> None:
-        """Path without slash separator should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("invalid-format.wav")
-
-    def test_invalid_format_bad_date(self) -> None:
-        """Path with non-date prefix should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("not-a-date/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
-
-    def test_invalid_format_bad_uuid(self) -> None:
-        """Path with non-UUID filename should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("2026-02-16/not-a-uuid.wav")
-
-    def test_invalid_format_wrong_extension(self) -> None:
-        """Path with non-.wav extension should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.mp3")
-
-    def test_invalid_format_extra_segments(self) -> None:
-        """Path with extra segments should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("extra/2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
-
     def test_empty_path(self) -> None:
         """Empty path should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
+        with pytest.raises(AudioFilePathValidationError, match="must not be empty"):
             validate_file_path("")
-
-    def test_only_slashes(self) -> None:
-        """Path with only slashes should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("///")
-
-    def test_no_wav_extension(self) -> None:
-        """Path without .wav extension should be rejected."""
-        with pytest.raises(AudioFilePathValidationError, match="file_path must match format"):
-            validate_file_path("2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641")
 
     def test_etc_passwd_attempt(self) -> None:
         """Attempt to access /etc/passwd should be rejected."""
-        with pytest.raises(AudioFilePathValidationError):
+        with pytest.raises(AudioFilePathValidationError, match="Directory traversal"):
             validate_file_path("../etc/passwd")
 
     def test_null_bytes_rejected(self) -> None:
         """Path with null bytes should be rejected."""
-        with pytest.raises(AudioFilePathValidationError):
+        with pytest.raises(AudioFilePathValidationError, match="Null bytes"):
             validate_file_path("2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav\x00.txt")
 
 
@@ -250,16 +223,21 @@ class TestDownloadAudioEndpoint:
         assert resp.content == b"audio-data-chunk"
 
     @pytest.mark.asyncio
-    async def test_download_audio_invalid_format_returns_400(
+    async def test_download_audio_non_uuid_filename_success(
         self,
         test_client: AsyncClient,
+        mock_minio_client: MagicMock,
     ) -> None:
-        """Invalid file_path format returns 400."""
-        resp = await test_client.get("/interaction_audio/invalid-format.wav")
+        """Non-UUID filename (telephony call-ID) passes validation and streams audio."""
+        mock_response = MagicMock()
+        mock_response.stream.return_value = iter([b"call-audio"])
+        mock_minio_client.get_object.return_value = mock_response
 
-        assert resp.status_code == 400
-        body = resp.json()
-        assert body["detail"]["code"] == "VALIDATION_ERROR"
+        resp = await test_client.get("/interaction_audio/2026-03-31/2F00HGR15ALKCEF05U45B682LAES00027U.wav")
+
+        assert resp.status_code == 200
+        assert resp.headers["content-type"] == "audio/wav"
+        assert resp.content == b"call-audio"
 
     @pytest.mark.asyncio
     async def test_download_audio_directory_traversal_returns_400(
@@ -319,26 +297,6 @@ class TestDownloadAudioEndpoint:
         )
 
     @pytest.mark.asyncio
-    async def test_download_audio_bad_date_format_returns_400(
-        self,
-        test_client: AsyncClient,
-    ) -> None:
-        """Path with wrong date format returns 400."""
-        resp = await test_client.get("/interaction_audio/16-02-2026/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
-
-        assert resp.status_code == 400
-
-    @pytest.mark.asyncio
-    async def test_download_audio_bad_uuid_returns_400(
-        self,
-        test_client: AsyncClient,
-    ) -> None:
-        """Path with malformed UUID returns 400."""
-        resp = await test_client.get("/interaction_audio/2026-02-16/not-a-valid-uuid.wav")
-
-        assert resp.status_code == 400
-
-    @pytest.mark.asyncio
     async def test_download_audio_empty_path_returns_400_or_404(
         self,
         test_client: AsyncClient,
@@ -380,23 +338,3 @@ class TestDownloadAudioEndpoint:
         resp = await test_client.get("/interaction_audio/2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
 
         assert resp.headers["content-type"] == "audio/wav"
-
-    @pytest.mark.asyncio
-    async def test_download_audio_mp3_extension_returns_400(
-        self,
-        test_client: AsyncClient,
-    ) -> None:
-        """Path with .mp3 extension returns 400."""
-        resp = await test_client.get("/interaction_audio/2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.mp3")
-
-        assert resp.status_code == 400
-
-    @pytest.mark.asyncio
-    async def test_download_audio_extra_path_segments_returns_400(
-        self,
-        test_client: AsyncClient,
-    ) -> None:
-        """Path with extra path segments returns 400."""
-        resp = await test_client.get("/interaction_audio/extra/2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav")
-
-        assert resp.status_code == 400

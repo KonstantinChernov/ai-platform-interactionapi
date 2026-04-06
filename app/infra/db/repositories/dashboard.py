@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.models.channel import Channel
 from app.infra.db.models.interaction import Interaction
+from app.infra.db.models.message import Message
 from app.infra.db.repositories.filters import apply_interaction_filters
 
 
@@ -64,13 +65,23 @@ class DashboardRepository:
         stmt = (
             select(
                 Channel.name.label("campaign_name"),
-                func.count().label("start_count"),
-                func.count(case((Interaction.dialog_length >= 4, 1))).label("active_count"),
-                func.count(case((Interaction.result_call == "link provided", 1))).label("link_count"),
-                func.count(case((Interaction.result_call == "phone provided", 1))).label("phone_count"),
+                func.count(func.distinct(Interaction.id)).label("start_count"),
+                func.count(func.distinct(case((Interaction.dialog_length >= 4, Interaction.id)))).label("active_count"),
+                func.count(func.distinct(case((Interaction.result_call == "link provided", Interaction.id)))).label(
+                    "link_count"
+                ),
+                func.count(func.distinct(case((Interaction.result_call == "phone provided", Interaction.id)))).label(
+                    "phone_count"
+                ),
+                func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
+                func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
+                func.count(func.distinct(case((Message.rating.isnot(None), Interaction.id)))).label(
+                    "rated_calls_count"
+                ),
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
+            .outerjoin(Message, Message.interaction_id == Interaction.id)
         )
 
         stmt = apply_interaction_filters(stmt, **filter_kwargs)
@@ -94,13 +105,20 @@ class DashboardRepository:
             select(
                 day_expr.label("day"),
                 Channel.name.label("campaign_name"),
-                func.count().label("start_count"),
-                func.count(case((Interaction.dialog_length >= 4, 1))).label("active_count"),
-                func.count(case((Interaction.result_call == "link provided", 1))).label("link_count"),
-                func.count(case((Interaction.result_call == "phone provided", 1))).label("phone_count"),
+                func.count(func.distinct(Interaction.id)).label("start_count"),
+                func.count(func.distinct(case((Interaction.dialog_length >= 4, Interaction.id)))).label("active_count"),
+                func.count(func.distinct(case((Interaction.result_call == "link provided", Interaction.id)))).label(
+                    "link_count"
+                ),
+                func.count(func.distinct(case((Interaction.result_call == "phone provided", Interaction.id)))).label(
+                    "phone_count"
+                ),
+                func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
+                func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
+            .outerjoin(Message, Message.interaction_id == Interaction.id)
         )
 
         stmt = apply_interaction_filters(stmt, **filter_kwargs)

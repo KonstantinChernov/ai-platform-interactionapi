@@ -4098,7 +4098,8 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         """Build a side_effect callable matching the task order.
 
         Task order (sequential, no session_factory):
-        0-3: skip-scan distinct (status, result_call, aiph_scenario_path, hangup_reason)
+        0-2: skip-scan distinct (status, aiph_scenario_path, hangup_reason)
+        3: result_call distinct (plain DISTINCT, not skip-scan)
         4: start_date range (min/max)
         5-6: interaction ranges (dialog_length, duration)
         7-10: QC score ranges (tts_score, asr_score, script_score, ai_score)
@@ -4117,9 +4118,9 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
 
         task_specs: list[tuple[str, str]] = [
             ("status", "distinct"),
-            ("result_call", "distinct"),
             ("aiph_scenario_path", "distinct"),
             ("hangup_reason", "distinct"),
+            ("result_call", "distinct"),
             ("start_date", "range"),
             ("dialog_length", "range"),
             ("duration", "range"),
@@ -4157,6 +4158,73 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             return mock_result
 
         return _side_effect
+
+
+class TestResultCallUsesDistinctNotSkipScan:
+    """Verify that result_call filter-option query uses plain DISTINCT, not the recursive CTE skip-scan."""
+
+    @pytest.mark.asyncio
+    async def test_result_call_sql_contains_distinct(self) -> None:
+        """The SQL emitted for result_call must contain DISTINCT and must NOT use a recursive CTE."""
+        from sqlalchemy.dialects import postgresql
+
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        captured_statements: list[Any] = []
+
+        async def _capture_side_effect(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+            captured_statements.append(stmt)
+            mock_result = MagicMock()
+            mock_result.all.return_value = []
+            mock_result.one.return_value = (None, None)
+            return mock_result
+
+        mock_session.execute.side_effect = _capture_side_effect
+        repo = InteractionRepository(mock_session)
+        await repo.get_filter_options(project_id=uuid4())
+
+        # result_call is task index 3 (after status=0, aiph_scenario_path=1, hangup_reason=2)
+        result_call_stmt = captured_statements[3]
+        compiled = result_call_stmt.compile(
+            dialect=postgresql.dialect(),  # type: ignore[no-untyped-call]
+            compile_kwargs={"literal_binds": True},
+        )
+        sql_text = str(compiled).upper()
+
+        assert "DISTINCT" in sql_text
+        assert "RECURSIVE" not in sql_text
+        assert "SKIP" not in sql_text.split("FROM")[0]
+
+    @pytest.mark.asyncio
+    async def test_skip_scan_columns_still_use_recursive_cte(self) -> None:
+        """status, aiph_scenario_path, hangup_reason must still use the recursive CTE skip-scan."""
+        from sqlalchemy.dialects import postgresql
+
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        captured_statements: list[Any] = []
+
+        async def _capture_side_effect(stmt: Any, *args: Any, **kwargs: Any) -> Any:
+            captured_statements.append(stmt)
+            mock_result = MagicMock()
+            mock_result.all.return_value = []
+            mock_result.one.return_value = (None, None)
+            return mock_result
+
+        mock_session.execute.side_effect = _capture_side_effect
+        repo = InteractionRepository(mock_session)
+        await repo.get_filter_options(project_id=uuid4())
+
+        for idx, name in [(0, "status"), (1, "aiph_scenario_path"), (2, "hangup_reason")]:
+            stmt = captured_statements[idx]
+            compiled = stmt.compile(
+                dialect=postgresql.dialect(),  # type: ignore[no-untyped-call]
+                compile_kwargs={"literal_binds": True},
+            )
+            sql_text = str(compiled).upper()
+            assert "RECURSIVE" in sql_text, f"{name} (idx={idx}) should use recursive CTE"
 
 
 # ---------------------------------------------------------------------------
