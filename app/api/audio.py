@@ -28,7 +28,8 @@ router = APIRouter(tags=["Audio"])
     },
     summary="Download Interaction Audio",
     description=(
-        "Download a call audio recording from storage. " "The file_path must be in YYYY-MM-DD/UUID.wav format."
+        "Download a call audio recording from storage. "
+        "The file_path is an arbitrary object key in MinIO (directory traversal is rejected)."
     ),
     response_class=StreamingResponse,
 )

@@ -1,17 +1,12 @@
 """Audio file retrieval service for MinIO storage."""
 
 import logging
-import re
 from collections.abc import Iterator
 
 from minio import Minio
 from minio.error import S3Error
 
 logger = logging.getLogger(__name__)
-
-FILE_PATH_PATTERN = re.compile(
-    r"^\d{4}-\d{2}-\d{2}/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\.wav$"
-)
 
 BUCKET_ASR_DATA = "asr-data"
 BUCKET_RECORDS_FREESWITCH = "records-freeswitch"
@@ -26,22 +21,22 @@ class AudioFilePathValidationError(Exception):
 
 
 def validate_file_path(file_path: str) -> None:
-    """Validate file_path format and security.
+    """Validate file_path security constraints.
 
-    Expected format: YYYY-MM-DD/UUID.wav
-    Rejects directory traversal and any path not matching the pattern.
+    Rejects empty paths, directory traversal, and null bytes.
+    The actual object existence is verified by MinIO at a later stage.
 
     Raises:
         AudioFilePathValidationError: If validation fails.
     """
+    if not file_path:
+        raise AudioFilePathValidationError("file_path must not be empty")
+
     if ".." in file_path:
         raise AudioFilePathValidationError("Directory traversal is not allowed in file_path")
 
-    if not FILE_PATH_PATTERN.match(file_path):
-        raise AudioFilePathValidationError(
-            "file_path must match format YYYY-MM-DD/UUID.wav "
-            "(e.g. 2026-02-16/a23cc110-3c72-48bd-8a2b-b52de37d3641.wav)"
-        )
+    if "\x00" in file_path:
+        raise AudioFilePathValidationError("Null bytes are not allowed in file_path")
 
 
 def determine_bucket(file_path: str) -> str:
@@ -84,7 +79,7 @@ class AudioService:
         Call check_audio_exists() first to get a proper 404 before streaming.
 
         Args:
-            file_path: Validated path in format YYYY-MM-DD/UUID.wav
+            file_path: Validated path to the audio object in MinIO
 
         Returns:
             Iterator of bytes chunks from the MinIO object.
