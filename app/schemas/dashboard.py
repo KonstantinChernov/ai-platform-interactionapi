@@ -70,6 +70,8 @@ class FunnelStatItem(BaseModel):
     active_rate_percent: float = Field(..., ge=0.0, le=100.0)
     link_provided_count: int = Field(..., ge=0)
     phone_provided_count: int = Field(..., ge=0)
+    transfered_to_operator_count: int = Field(..., ge=0)
+    transfered_to_operator_rate_percent: float = Field(..., ge=0.0, le=100.0)
     like: int = Field(..., ge=0)
     dislike: int = Field(..., ge=0)
     cr_ppot_percent: float = Field(..., ge=0.0, le=100.0)
@@ -82,12 +84,14 @@ class FunnelDailyItem(FunnelStatItem):
 
 
 class FunnelTotals(BaseModel):
-    """Overall likes/dislikes for current funnel selection."""
+    """Overall likes/dislikes and transfer metrics for current funnel selection."""
 
     like: int = Field(..., ge=0)
     dislike: int = Field(..., ge=0)
     rated_calls_count: int = Field(..., ge=0)
     like_rate_percent: float = Field(..., ge=0.0, le=100.0)
+    transfered_to_operator_count: int = Field(..., ge=0)
+    transfered_to_operator_rate_percent: float = Field(..., ge=0.0, le=100.0)
 
 
 class FunnelStatisticsResponse(BaseModel):

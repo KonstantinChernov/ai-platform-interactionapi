@@ -162,8 +162,8 @@ async def get_campaign_statistics(
         400: {"description": "Validation error", "model": ErrorResponse},
     },
     summary="Funnel Statistics",
-    description="Campaign funnel metrics (start chats, active chats, link/phone provided) "
-    "with summary and daily breakdown.",
+    description="Campaign funnel metrics (start chats, active chats, link/phone provided, "
+    "transfers to operator) with summary and daily breakdown.",
 )
 async def get_funnel_statistics(
     db: DbSession,

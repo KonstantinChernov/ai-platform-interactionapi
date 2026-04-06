@@ -80,7 +80,14 @@ def _make_funnel_response(**overrides: Any) -> FunnelStatisticsResponse:
     defaults: dict[str, Any] = {
         "summary": [],
         "daily": [],
-        "total": FunnelTotals(like=0, dislike=0, rated_calls_count=0, like_rate_percent=0.0),
+        "total": FunnelTotals(
+            like=0,
+            dislike=0,
+            rated_calls_count=0,
+            like_rate_percent=0.0,
+            transfered_to_operator_count=0,
+            transfered_to_operator_rate_percent=0.0,
+        ),
     }
     defaults.update(overrides)
     return FunnelStatisticsResponse(**defaults)
@@ -255,6 +262,7 @@ class TestDashboardServiceFunnelStats:
             active_count=8,
             link_count=7,
             phone_count=2,
+            transfered_to_operator_count=3,
             like_count=4,
             dislike_count=1,
         )
@@ -266,6 +274,8 @@ class TestDashboardServiceFunnelStats:
         assert item.active_rate_percent == 80.0
         assert item.link_provided_count == 7
         assert item.phone_provided_count == 2
+        assert item.transfered_to_operator_count == 3
+        assert item.transfered_to_operator_rate_percent == 30.0
         assert item.like == 4
         assert item.dislike == 1
         assert item.cr_ppot_percent == 20.0
@@ -278,12 +288,14 @@ class TestDashboardServiceFunnelStats:
             active_count=0,
             link_count=0,
             phone_count=0,
+            transfered_to_operator_count=0,
             like_count=0,
             dislike_count=0,
         )
         item = DashboardService._build_funnel_item(row)
         assert item.active_rate_percent == 0.0
         assert item.cr_ppot_percent == 0.0
+        assert item.transfered_to_operator_rate_percent == 0.0
 
     @pytest.mark.asyncio
     async def test_build_funnel_daily_item(self) -> None:
@@ -294,12 +306,15 @@ class TestDashboardServiceFunnelStats:
             active_count=3,
             link_count=1,
             phone_count=0,
+            transfered_to_operator_count=1,
             like_count=2,
             dislike_count=1,
         )
         item = DashboardService._build_funnel_daily_item(row)
         assert item.date == date(2026, 3, 19)
         assert item.campaign_name == "sms"
+        assert item.transfered_to_operator_count == 1
+        assert item.transfered_to_operator_rate_percent == 20.0
         assert item.like == 2
         assert item.dislike == 1
         assert item.active_rate_percent == 60.0
@@ -366,6 +381,7 @@ class TestDashboardServiceFunnelStats:
                 active_count=1,
                 link_count=1,
                 phone_count=0,
+                transfered_to_operator_count=1,
                 like_count=3,
                 dislike_count=1,
                 rated_calls_count=2,
@@ -376,6 +392,7 @@ class TestDashboardServiceFunnelStats:
                 active_count=2,
                 link_count=1,
                 phone_count=1,
+                transfered_to_operator_count=2,
                 like_count=4,
                 dislike_count=2,
                 rated_calls_count=3,
@@ -392,6 +409,8 @@ class TestDashboardServiceFunnelStats:
         assert result.total.dislike == 3
         assert result.total.rated_calls_count == 5
         assert result.total.like_rate_percent == 70.0
+        assert result.total.transfered_to_operator_count == 3
+        assert result.total.transfered_to_operator_rate_percent == 75.0
 
 
 # ==================== Service Tests: Result Statistics ====================
@@ -728,6 +747,8 @@ class TestFunnelStatisticsEndpoint:
                         active_rate_percent=80.0,
                         link_provided_count=7,
                         phone_provided_count=2,
+                        transfered_to_operator_count=2,
+                        transfered_to_operator_rate_percent=20.0,
                         like=5,
                         dislike=1,
                         cr_ppot_percent=20.0,
@@ -742,12 +763,21 @@ class TestFunnelStatisticsEndpoint:
                         active_rate_percent=80.0,
                         link_provided_count=7,
                         phone_provided_count=2,
+                        transfered_to_operator_count=1,
+                        transfered_to_operator_rate_percent=10.0,
                         like=3,
                         dislike=0,
                         cr_ppot_percent=20.0,
                     )
                 ],
-                total=FunnelTotals(like=5, dislike=1, rated_calls_count=4, like_rate_percent=83.33),
+                total=FunnelTotals(
+                    like=5,
+                    dislike=1,
+                    rated_calls_count=4,
+                    like_rate_percent=83.33,
+                    transfered_to_operator_count=2,
+                    transfered_to_operator_rate_percent=20.0,
+                ),
             )
             mock_service = AsyncMock()
             mock_service.get_funnel_statistics.return_value = resp_data
@@ -762,9 +792,14 @@ class TestFunnelStatisticsEndpoint:
             assert data["summary"][0]["campaign_name"] == "web"
             assert data["summary"][0]["like"] == 5
             assert data["summary"][0]["dislike"] == 1
+            assert data["summary"][0]["transfered_to_operator_count"] == 2
+            assert data["summary"][0]["transfered_to_operator_rate_percent"] == 20.0
             assert data["daily"][0]["date"] == "2026-03-19"
+            assert data["daily"][0]["transfered_to_operator_count"] == 1
             assert data["total"]["rated_calls_count"] == 4
             assert data["total"]["like_rate_percent"] == 83.33
+            assert data["total"]["transfered_to_operator_count"] == 2
+            assert data["total"]["transfered_to_operator_rate_percent"] == 20.0
 
     @pytest.mark.asyncio
     async def test_source_filter_forwarded(self, test_client: AsyncClient) -> None:
@@ -1019,6 +1054,7 @@ class TestEdgeCases:
             active_count=0,
             link_count=0,
             phone_count=0,
+            transfered_to_operator_count=0,
             like_count=0,
             dislike_count=0,
         )
@@ -1027,6 +1063,7 @@ class TestEdgeCases:
         assert item.dislike == 0
         assert item.active_rate_percent == 0.0
         assert item.cr_ppot_percent == 0.0
+        assert item.transfered_to_operator_count == 0
 
     @pytest.mark.asyncio
     async def test_campaign_statistics_empty_dataset(self, test_client: AsyncClient) -> None:

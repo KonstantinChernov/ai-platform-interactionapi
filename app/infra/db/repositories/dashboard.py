@@ -60,7 +60,8 @@ class DashboardRepository:
     ) -> list[Any]:
         """Return funnel summary grouped by campaign_name.
 
-        Each row: (campaign_name, start_count, active_count, link_count, phone_count).
+        Each row: (campaign_name, start_count, active_count, link_count, phone_count,
+        transfered_to_operator_count).
         """
         stmt = (
             select(
@@ -73,6 +74,9 @@ class DashboardRepository:
                 func.count(func.distinct(case((Interaction.result_call == "phone provided", Interaction.id)))).label(
                     "phone_count"
                 ),
+                func.count(
+                    func.distinct(case((Interaction.is_transfered_to_operator.is_(True), Interaction.id)))
+                ).label("transfered_to_operator_count"),
                 func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
                 func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
                 func.count(func.distinct(case((Message.rating.isnot(None), Interaction.id)))).label(
@@ -97,7 +101,8 @@ class DashboardRepository:
     ) -> list[Any]:
         """Return funnel daily breakdown grouped by (date, campaign_name).
 
-        Each row: (day, campaign_name, start_count, active_count, link_count, phone_count).
+        Each row: (day, campaign_name, start_count, active_count, link_count, phone_count,
+        transfered_to_operator_count).
         """
         day_expr = cast(Interaction.start_time, SADate)
 
@@ -113,6 +118,9 @@ class DashboardRepository:
                 func.count(func.distinct(case((Interaction.result_call == "phone provided", Interaction.id)))).label(
                     "phone_count"
                 ),
+                func.count(
+                    func.distinct(case((Interaction.is_transfered_to_operator.is_(True), Interaction.id)))
+                ).label("transfered_to_operator_count"),
                 func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
                 func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
             )

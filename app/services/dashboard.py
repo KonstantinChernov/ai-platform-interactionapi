@@ -130,11 +130,15 @@ class DashboardService:
         total_like = sum(item.like for item in summary)
         total_dislike = sum(item.dislike for item in summary)
         total_rated_calls = sum(row.rated_calls_count for row in summary_rows)
+        total_start = sum(row.start_count for row in summary_rows)
+        total_transfer = sum(row.transfered_to_operator_count for row in summary_rows)
         total = FunnelTotals(
             like=total_like,
             dislike=total_dislike,
             rated_calls_count=total_rated_calls,
             like_rate_percent=_safe_pct(total_like, total_like + total_dislike),
+            transfered_to_operator_count=total_transfer,
+            transfered_to_operator_rate_percent=_safe_pct(total_transfer, total_start),
         )
 
         return FunnelStatisticsResponse(summary=summary, daily=daily, total=total)
@@ -156,6 +160,8 @@ class DashboardService:
             active_rate_percent=_safe_pct(row.active_count, row.start_count),
             link_provided_count=row.link_count,
             phone_provided_count=row.phone_count,
+            transfered_to_operator_count=row.transfered_to_operator_count,
+            transfered_to_operator_rate_percent=_safe_pct(row.transfered_to_operator_count, row.start_count),
             like=row.like_count,
             dislike=row.dislike_count,
             cr_ppot_percent=_safe_pct(row.phone_count, row.start_count),
@@ -171,6 +177,8 @@ class DashboardService:
             active_rate_percent=_safe_pct(row.active_count, row.start_count),
             link_provided_count=row.link_count,
             phone_provided_count=row.phone_count,
+            transfered_to_operator_count=row.transfered_to_operator_count,
+            transfered_to_operator_rate_percent=_safe_pct(row.transfered_to_operator_count, row.start_count),
             like=row.like_count,
             dislike=row.dislike_count,
             cr_ppot_percent=_safe_pct(row.phone_count, row.start_count),
