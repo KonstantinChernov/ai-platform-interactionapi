@@ -137,6 +137,7 @@ class DashboardService:
             dislike=total_dislike,
             rated_calls_count=total_rated_calls,
             like_rate_percent=_safe_pct(total_like, total_like + total_dislike),
+            start_interactions_count=total_start,
             transfered_to_operator_count=total_transfer,
             transfered_to_operator_rate_percent=_safe_pct(total_transfer, total_start),
         )
