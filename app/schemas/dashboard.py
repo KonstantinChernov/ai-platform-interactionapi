@@ -61,10 +61,9 @@ class CampaignStatisticsResponse(BaseModel):
 # --- Endpoint 2: Funnel Statistics ---
 
 
-class FunnelStatItem(BaseModel):
-    """Funnel metrics for a single campaign."""
+class FunnelMetrics(BaseModel):
+    """Base funnel metrics payload."""
 
-    campaign_name: str
     start_interactions_count: int = Field(..., ge=0)
     active_interactions_count: int = Field(..., ge=0)
     active_rate_percent: float = Field(..., ge=0.0, le=100.0)
@@ -77,7 +76,13 @@ class FunnelStatItem(BaseModel):
     cr_ppot_percent: float = Field(..., ge=0.0, le=100.0)
 
 
-class FunnelDailyItem(FunnelStatItem):
+class FunnelStatItem(FunnelMetrics):
+    """Funnel metrics for a single campaign."""
+
+    campaign_name: str
+
+
+class FunnelDailyItem(FunnelMetrics):
     """Funnel metrics for a single campaign on a specific date.
 
     The service may append a synthetic row with campaign_name "compilation"
@@ -86,6 +91,18 @@ class FunnelDailyItem(FunnelStatItem):
     """
 
     date: date
+    campaign_name: str
+
+
+class FunnelDailyCampaignStats(FunnelMetrics):
+    """Funnel metrics for a campaign in daily grouped response."""
+
+
+class FunnelDailyStatsByDate(BaseModel):
+    """Funnel daily statistics grouped by date."""
+
+    date: date
+    campaigns: dict[str, FunnelDailyCampaignStats]
 
 
 class FunnelTotals(BaseModel):
@@ -104,7 +121,7 @@ class FunnelStatisticsResponse(BaseModel):
     """Response for GET /interactions/dashboard/funnel-statistics."""
 
     summary: list[FunnelStatItem]
-    daily: list[FunnelDailyItem]
+    daily: list[FunnelDailyStatsByDate]
     total: FunnelTotals
 
 

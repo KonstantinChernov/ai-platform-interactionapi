@@ -13,7 +13,9 @@ from app.schemas.dashboard import (
     CampaignStatsFilters,
     CampaignStatsTotals,
     DateRangeResponse,
+    FunnelDailyCampaignStats,
     FunnelDailyItem,
+    FunnelDailyStatsByDate,
     FunnelStatisticsResponse,
     FunnelStatItem,
     FunnelTotals,
@@ -128,7 +130,9 @@ class DashboardService:
         summary_rows, daily_rows = await self._fetch_funnel_data(**filter_kwargs)
 
         summary = [self._build_funnel_item(r) for r in summary_rows]
-        daily = self._daily_with_compilation([self._build_funnel_daily_item(r) for r in daily_rows])
+        daily = self._group_daily_by_date(
+            self._daily_with_compilation([self._build_funnel_daily_item(r) for r in daily_rows])
+        )
         total_like = sum(item.like for item in summary)
         total_dislike = sum(item.dislike for item in summary)
         total_rated_calls = sum(row.rated_calls_count for row in summary_rows)
@@ -183,6 +187,24 @@ class DashboardService:
             out.extend(day_items)
             out.append(DashboardService._build_funnel_daily_compilation(day, day_items))
         return out
+
+    @staticmethod
+    def _group_daily_by_date(daily: list[FunnelDailyItem]) -> list[FunnelDailyStatsByDate]:
+        by_day: dict[date, dict[str, FunnelDailyCampaignStats]] = defaultdict(dict)
+        for item in daily:
+            by_day[item.date][item.campaign_name] = FunnelDailyCampaignStats(
+                start_interactions_count=item.start_interactions_count,
+                active_interactions_count=item.active_interactions_count,
+                active_rate_percent=item.active_rate_percent,
+                link_provided_count=item.link_provided_count,
+                phone_provided_count=item.phone_provided_count,
+                transfered_to_operator_count=item.transfered_to_operator_count,
+                transfered_to_operator_rate_percent=item.transfered_to_operator_rate_percent,
+                like=item.like,
+                dislike=item.dislike,
+                cr_ppot_percent=item.cr_ppot_percent,
+            )
+        return [FunnelDailyStatsByDate(date=day, campaigns=by_day[day]) for day in sorted(by_day)]
 
     @staticmethod
     def _build_funnel_daily_compilation(day: date, day_items: list[FunnelDailyItem]) -> FunnelDailyItem:
