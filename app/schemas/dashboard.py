@@ -78,7 +78,12 @@ class FunnelStatItem(BaseModel):
 
 
 class FunnelDailyItem(FunnelStatItem):
-    """Funnel metrics for a single campaign on a specific date."""
+    """Funnel metrics for a single campaign on a specific date.
+
+    The service may append a synthetic row with campaign_name "compilation"
+    per date: sums of counts across all campaigns that day, with rates derived
+    from those totals.
+    """
 
     date: date
 
