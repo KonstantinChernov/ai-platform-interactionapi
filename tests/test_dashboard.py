@@ -20,7 +20,8 @@ from app.schemas.dashboard import (
     CampaignStatsFilters,
     CampaignStatsTotals,
     DateRangeResponse,
-    FunnelDailyItem,
+    FunnelDailyCampaignStats,
+    FunnelDailyStatsByDate,
     FunnelStatisticsResponse,
     FunnelStatItem,
     FunnelTotals,
@@ -454,12 +455,10 @@ class TestDashboardServiceFunnelStats:
         ):
             result = await service.get_funnel_statistics(project_id=PROJECT_ID)
 
-        assert len(result.daily) == 3
-        assert result.daily[0].campaign_name == "alpha"
-        assert result.daily[1].campaign_name == "beta"
-        comp = result.daily[2]
-        assert comp.campaign_name == FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME
-        assert comp.date == d
+        assert len(result.daily) == 1
+        assert result.daily[0].date == d
+        assert set(result.daily[0].campaigns.keys()) == {"alpha", "beta", FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME}
+        comp = result.daily[0].campaigns[FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME]
         assert comp.start_interactions_count == 30
         assert comp.active_interactions_count == 14
         assert comp.active_rate_percent == _safe_pct(14, 30)
@@ -508,13 +507,11 @@ class TestDashboardServiceFunnelStats:
         ):
             result = await service.get_funnel_statistics(project_id=PROJECT_ID)
 
-        assert [x.date for x in result.daily] == [d1, d1, d2, d2]
-        assert result.daily[0].campaign_name == "a"
-        assert result.daily[1].campaign_name == FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME
-        assert result.daily[1].start_interactions_count == 2
-        assert result.daily[2].campaign_name == "z"
-        assert result.daily[3].campaign_name == FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME
-        assert result.daily[3].start_interactions_count == 5
+        assert [x.date for x in result.daily] == [d1, d2]
+        assert set(result.daily[0].campaigns.keys()) == {"a", FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME}
+        assert result.daily[0].campaigns[FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME].start_interactions_count == 2
+        assert set(result.daily[1].campaigns.keys()) == {"z", FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME}
+        assert result.daily[1].campaigns[FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME].start_interactions_count == 5
 
     @pytest.mark.asyncio
     async def test_daily_with_compilation_empty(self) -> None:
@@ -863,19 +860,22 @@ class TestFunnelStatisticsEndpoint:
                     )
                 ],
                 daily=[
-                    FunnelDailyItem(
+                    FunnelDailyStatsByDate(
                         date=date(2026, 3, 19),
-                        campaign_name="web",
-                        start_interactions_count=10,
-                        active_interactions_count=8,
-                        active_rate_percent=80.0,
-                        link_provided_count=7,
-                        phone_provided_count=2,
-                        transfered_to_operator_count=1,
-                        transfered_to_operator_rate_percent=10.0,
-                        like=3,
-                        dislike=0,
-                        cr_ppot_percent=20.0,
+                        campaigns={
+                            "web": FunnelDailyCampaignStats(
+                                start_interactions_count=10,
+                                active_interactions_count=8,
+                                active_rate_percent=80.0,
+                                link_provided_count=7,
+                                phone_provided_count=2,
+                                transfered_to_operator_count=1,
+                                transfered_to_operator_rate_percent=10.0,
+                                like=3,
+                                dislike=0,
+                                cr_ppot_percent=20.0,
+                            )
+                        },
                     )
                 ],
                 total=FunnelTotals(
@@ -904,7 +904,7 @@ class TestFunnelStatisticsEndpoint:
             assert data["summary"][0]["transfered_to_operator_count"] == 2
             assert data["summary"][0]["transfered_to_operator_rate_percent"] == 20.0
             assert data["daily"][0]["date"] == "2026-03-19"
-            assert data["daily"][0]["transfered_to_operator_count"] == 1
+            assert data["daily"][0]["campaigns"]["web"]["transfered_to_operator_count"] == 1
             assert data["total"]["rated_calls_count"] == 4
             assert data["total"]["like_rate_percent"] == 83.33
             assert data["total"]["start_interactions_count"] == 10
