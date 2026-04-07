@@ -85,6 +85,7 @@ def _make_funnel_response(**overrides: Any) -> FunnelStatisticsResponse:
             dislike=0,
             rated_calls_count=0,
             like_rate_percent=0.0,
+            start_interactions_count=0,
             transfered_to_operator_count=0,
             transfered_to_operator_rate_percent=0.0,
         ),
@@ -409,6 +410,7 @@ class TestDashboardServiceFunnelStats:
         assert result.total.dislike == 3
         assert result.total.rated_calls_count == 5
         assert result.total.like_rate_percent == 70.0
+        assert result.total.start_interactions_count == 4
         assert result.total.transfered_to_operator_count == 3
         assert result.total.transfered_to_operator_rate_percent == 75.0
 
@@ -775,6 +777,7 @@ class TestFunnelStatisticsEndpoint:
                     dislike=1,
                     rated_calls_count=4,
                     like_rate_percent=83.33,
+                    start_interactions_count=10,
                     transfered_to_operator_count=2,
                     transfered_to_operator_rate_percent=20.0,
                 ),
@@ -798,6 +801,7 @@ class TestFunnelStatisticsEndpoint:
             assert data["daily"][0]["transfered_to_operator_count"] == 1
             assert data["total"]["rated_calls_count"] == 4
             assert data["total"]["like_rate_percent"] == 83.33
+            assert data["total"]["start_interactions_count"] == 10
             assert data["total"]["transfered_to_operator_count"] == 2
             assert data["total"]["transfered_to_operator_rate_percent"] == 20.0
 

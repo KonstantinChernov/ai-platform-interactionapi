@@ -90,6 +90,7 @@ class FunnelTotals(BaseModel):
     dislike: int = Field(..., ge=0)
     rated_calls_count: int = Field(..., ge=0)
     like_rate_percent: float = Field(..., ge=0.0, le=100.0)
+    start_interactions_count: int = Field(..., ge=0)
     transfered_to_operator_count: int = Field(..., ge=0)
     transfered_to_operator_rate_percent: float = Field(..., ge=0.0, le=100.0)
 
