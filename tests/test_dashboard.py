@@ -31,7 +31,11 @@ from app.schemas.dashboard import (
     ResultStatisticsResponse,
     ResultStatsFilters,
 )
-from app.services.dashboard import DashboardService, _safe_pct
+from app.services.dashboard import (
+    FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME,
+    DashboardService,
+    _safe_pct,
+)
 
 # ==================== Fixtures ====================
 
@@ -413,6 +417,108 @@ class TestDashboardServiceFunnelStats:
         assert result.total.start_interactions_count == 4
         assert result.total.transfered_to_operator_count == 3
         assert result.total.transfered_to_operator_rate_percent == 75.0
+
+    @pytest.mark.asyncio
+    async def test_get_funnel_statistics_daily_includes_compilation_per_day(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+        d = date(2026, 3, 19)
+        daily_rows = [
+            SimpleNamespace(
+                day=d,
+                campaign_name="alpha",
+                start_count=10,
+                active_count=4,
+                link_count=2,
+                phone_count=1,
+                transfered_to_operator_count=1,
+                like_count=1,
+                dislike_count=1,
+            ),
+            SimpleNamespace(
+                day=d,
+                campaign_name="beta",
+                start_count=20,
+                active_count=10,
+                link_count=5,
+                phone_count=4,
+                transfered_to_operator_count=2,
+                like_count=3,
+                dislike_count=1,
+            ),
+        ]
+
+        with (
+            patch.object(service._repo, "get_funnel_summary_rows", new_callable=AsyncMock, return_value=[]),
+            patch.object(service._repo, "get_funnel_daily_rows", new_callable=AsyncMock, return_value=daily_rows),
+        ):
+            result = await service.get_funnel_statistics(project_id=PROJECT_ID)
+
+        assert len(result.daily) == 3
+        assert result.daily[0].campaign_name == "alpha"
+        assert result.daily[1].campaign_name == "beta"
+        comp = result.daily[2]
+        assert comp.campaign_name == FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME
+        assert comp.date == d
+        assert comp.start_interactions_count == 30
+        assert comp.active_interactions_count == 14
+        assert comp.active_rate_percent == _safe_pct(14, 30)
+        assert comp.link_provided_count == 7
+        assert comp.phone_provided_count == 5
+        assert comp.transfered_to_operator_count == 3
+        assert comp.transfered_to_operator_rate_percent == _safe_pct(3, 30)
+        assert comp.like == 4
+        assert comp.dislike == 2
+        assert comp.cr_ppot_percent == _safe_pct(5, 30)
+
+    @pytest.mark.asyncio
+    async def test_get_funnel_statistics_daily_compilation_multiple_dates(self) -> None:
+        mock_session = MagicMock(spec=AsyncSession)
+        service = DashboardService(mock_session)
+        d1 = date(2026, 3, 18)
+        d2 = date(2026, 3, 19)
+        daily_rows = [
+            SimpleNamespace(
+                day=d2,
+                campaign_name="z",
+                start_count=5,
+                active_count=1,
+                link_count=0,
+                phone_count=0,
+                transfered_to_operator_count=0,
+                like_count=0,
+                dislike_count=0,
+            ),
+            SimpleNamespace(
+                day=d1,
+                campaign_name="a",
+                start_count=2,
+                active_count=2,
+                link_count=1,
+                phone_count=0,
+                transfered_to_operator_count=0,
+                like_count=0,
+                dislike_count=0,
+            ),
+        ]
+
+        with (
+            patch.object(service._repo, "get_funnel_summary_rows", new_callable=AsyncMock, return_value=[]),
+            patch.object(service._repo, "get_funnel_daily_rows", new_callable=AsyncMock, return_value=daily_rows),
+        ):
+            result = await service.get_funnel_statistics(project_id=PROJECT_ID)
+
+        assert [x.date for x in result.daily] == [d1, d1, d2, d2]
+        assert result.daily[0].campaign_name == "a"
+        assert result.daily[1].campaign_name == FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME
+        assert result.daily[1].start_interactions_count == 2
+        assert result.daily[2].campaign_name == "z"
+        assert result.daily[3].campaign_name == FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME
+        assert result.daily[3].start_interactions_count == 5
+
+    @pytest.mark.asyncio
+    async def test_daily_with_compilation_empty(self) -> None:
+        assert DashboardService._daily_with_compilation([]) == []
 
 
 # ==================== Service Tests: Result Statistics ====================

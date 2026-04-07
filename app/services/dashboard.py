@@ -25,6 +25,8 @@ from app.schemas.dashboard import (
     ResultStatsFilters,
 )
 
+FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME = "compilation"
+
 
 def _safe_pct(numerator: int, denominator: int) -> float:
     if denominator == 0:
@@ -126,7 +128,7 @@ class DashboardService:
         summary_rows, daily_rows = await self._fetch_funnel_data(**filter_kwargs)
 
         summary = [self._build_funnel_item(r) for r in summary_rows]
-        daily = [self._build_funnel_daily_item(r) for r in daily_rows]
+        daily = self._daily_with_compilation([self._build_funnel_daily_item(r) for r in daily_rows])
         total_like = sum(item.like for item in summary)
         total_dislike = sum(item.dislike for item in summary)
         total_rated_calls = sum(row.rated_calls_count for row in summary_rows)
@@ -166,6 +168,44 @@ class DashboardService:
             like=row.like_count,
             dislike=row.dislike_count,
             cr_ppot_percent=_safe_pct(row.phone_count, row.start_count),
+        )
+
+    @staticmethod
+    def _daily_with_compilation(daily: list[FunnelDailyItem]) -> list[FunnelDailyItem]:
+        if not daily:
+            return daily
+        by_day: dict[date, list[FunnelDailyItem]] = defaultdict(list)
+        for item in daily:
+            by_day[item.date].append(item)
+        out: list[FunnelDailyItem] = []
+        for day in sorted(by_day):
+            day_items = sorted(by_day[day], key=lambda x: x.campaign_name)
+            out.extend(day_items)
+            out.append(DashboardService._build_funnel_daily_compilation(day, day_items))
+        return out
+
+    @staticmethod
+    def _build_funnel_daily_compilation(day: date, day_items: list[FunnelDailyItem]) -> FunnelDailyItem:
+        start = sum(i.start_interactions_count for i in day_items)
+        active = sum(i.active_interactions_count for i in day_items)
+        link = sum(i.link_provided_count for i in day_items)
+        phone = sum(i.phone_provided_count for i in day_items)
+        transfer = sum(i.transfered_to_operator_count for i in day_items)
+        likes = sum(i.like for i in day_items)
+        dislikes = sum(i.dislike for i in day_items)
+        return FunnelDailyItem(
+            date=day,
+            campaign_name=FUNNEL_DAILY_COMPILATION_CAMPAIGN_NAME,
+            start_interactions_count=start,
+            active_interactions_count=active,
+            active_rate_percent=_safe_pct(active, start),
+            link_provided_count=link,
+            phone_provided_count=phone,
+            transfered_to_operator_count=transfer,
+            transfered_to_operator_rate_percent=_safe_pct(transfer, start),
+            like=likes,
+            dislike=dislikes,
+            cr_ppot_percent=_safe_pct(phone, start),
         )
 
     @staticmethod
