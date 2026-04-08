@@ -1,9 +1,10 @@
 """Dashboard statistics repository for aggregation queries."""
 
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import Date as SADate
-from sqlalchemy import case, cast, func, or_, select
+from sqlalchemy import case, cast, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.models.channel import Channel
@@ -63,37 +64,81 @@ class DashboardRepository:
         Each row: (campaign_name, start_count, active_count, link_count, phone_count,
         transfered_to_operator_count).
         """
-        stmt = (
+        base_stmt = (
             select(
                 Channel.name.label("campaign_name"),
-                func.count(func.distinct(Interaction.id)).label("start_count"),
-                func.count(func.distinct(case((Interaction.dialog_length >= 4, Interaction.id)))).label("active_count"),
-                func.count(func.distinct(case((Interaction.result_call == "link provided", Interaction.id)))).label(
-                    "link_count"
-                ),
-                func.count(func.distinct(case((Interaction.result_call == "phone provided", Interaction.id)))).label(
-                    "phone_count"
-                ),
-                func.count(
-                    func.distinct(case((Interaction.is_transfered_to_operator.is_(True), Interaction.id)))
-                ).label("transfered_to_operator_count"),
-                func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
-                func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
-                func.count(func.distinct(case((Message.rating.isnot(None), Interaction.id)))).label(
-                    "rated_calls_count"
+                func.count(Interaction.id).label("start_count"),
+                func.count(case((Interaction.dialog_length >= 4, 1))).label("active_count"),
+                func.count(case((Interaction.result_call == "link provided", 1))).label("link_count"),
+                func.count(case((Interaction.result_call == "phone provided", 1))).label("phone_count"),
+                func.count(case((Interaction.is_transfered_to_operator.is_(True), 1))).label(
+                    "transfered_to_operator_count"
                 ),
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
-            .outerjoin(Message, Message.interaction_id == Interaction.id)
         )
 
-        stmt = apply_interaction_filters(stmt, **filter_kwargs)
-        stmt = stmt.where(Interaction.channel_id.isnot(None))
-        stmt = stmt.group_by(Channel.name)
+        base_stmt = apply_interaction_filters(base_stmt, **filter_kwargs)
+        base_stmt = base_stmt.where(Interaction.channel_id.isnot(None))
+        base_stmt = base_stmt.group_by(Channel.name)
 
-        result = await self._session.execute(stmt)
-        return list(result.all())
+        filtered_interactions = apply_interaction_filters(
+            select(
+                Interaction.id.label("interaction_id"),
+                Channel.name.label("campaign_name"),
+            )
+            .select_from(Interaction)
+            .join(Channel, Interaction.channel_id == Channel.id)
+            .where(Interaction.channel_id.isnot(None)),
+            **filter_kwargs,
+        ).subquery("filtered_funnel_interactions")
+
+        rating_lateral = (
+            select(
+                func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
+                func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
+                func.count(case((Message.rating.isnot(None), 1))).label("rated_count"),
+            )
+            .select_from(Message)
+            .where(Message.interaction_id == filtered_interactions.c.interaction_id)
+            .lateral("funnel_summary_rating_lateral")
+        )
+
+        ratings_stmt = (
+            select(
+                filtered_interactions.c.campaign_name.label("campaign_name"),
+                func.coalesce(func.sum(rating_lateral.c.like_count), 0).label("like_count"),
+                func.coalesce(func.sum(rating_lateral.c.dislike_count), 0).label("dislike_count"),
+                func.count(case((rating_lateral.c.rated_count > 0, 1))).label("rated_calls_count"),
+            )
+            .select_from(filtered_interactions)
+            .outerjoin(rating_lateral, true())
+            .group_by(filtered_interactions.c.campaign_name)
+        )
+
+        base_result = await self._session.execute(base_stmt)
+        ratings_result = await self._session.execute(ratings_stmt)
+        base_rows = list(base_result.all())
+        ratings_by_campaign = {row.campaign_name: row for row in ratings_result.all()}
+
+        merged_rows: list[Any] = []
+        for base_row in base_rows:
+            rating_row = ratings_by_campaign.get(base_row.campaign_name)
+            merged_rows.append(
+                SimpleNamespace(
+                    campaign_name=base_row.campaign_name,
+                    start_count=base_row.start_count,
+                    active_count=base_row.active_count,
+                    link_count=base_row.link_count,
+                    phone_count=base_row.phone_count,
+                    transfered_to_operator_count=base_row.transfered_to_operator_count,
+                    like_count=rating_row.like_count if rating_row is not None else 0,
+                    dislike_count=rating_row.dislike_count if rating_row is not None else 0,
+                    rated_calls_count=rating_row.rated_calls_count if rating_row is not None else 0,
+                )
+            )
+        return merged_rows
 
     async def get_funnel_daily_rows(
         self,
@@ -106,36 +151,84 @@ class DashboardRepository:
         """
         day_expr = cast(Interaction.start_time, SADate)
 
-        stmt = (
+        base_stmt = (
             select(
                 day_expr.label("day"),
                 Channel.name.label("campaign_name"),
-                func.count(func.distinct(Interaction.id)).label("start_count"),
-                func.count(func.distinct(case((Interaction.dialog_length >= 4, Interaction.id)))).label("active_count"),
-                func.count(func.distinct(case((Interaction.result_call == "link provided", Interaction.id)))).label(
-                    "link_count"
+                func.count(Interaction.id).label("start_count"),
+                func.count(case((Interaction.dialog_length >= 4, 1))).label("active_count"),
+                func.count(case((Interaction.result_call == "link provided", 1))).label("link_count"),
+                func.count(case((Interaction.result_call == "phone provided", 1))).label("phone_count"),
+                func.count(case((Interaction.is_transfered_to_operator.is_(True), 1))).label(
+                    "transfered_to_operator_count"
                 ),
-                func.count(func.distinct(case((Interaction.result_call == "phone provided", Interaction.id)))).label(
-                    "phone_count"
-                ),
-                func.count(
-                    func.distinct(case((Interaction.is_transfered_to_operator.is_(True), Interaction.id)))
-                ).label("transfered_to_operator_count"),
-                func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
-                func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
             )
             .select_from(Interaction)
             .join(Channel, Interaction.channel_id == Channel.id)
-            .outerjoin(Message, Message.interaction_id == Interaction.id)
         )
 
-        stmt = apply_interaction_filters(stmt, **filter_kwargs)
-        stmt = stmt.where(Interaction.channel_id.isnot(None))
-        stmt = stmt.group_by(day_expr, Channel.name)
-        stmt = stmt.order_by(day_expr, Channel.name)
+        base_stmt = apply_interaction_filters(base_stmt, **filter_kwargs)
+        base_stmt = base_stmt.where(Interaction.channel_id.isnot(None))
+        base_stmt = base_stmt.group_by(day_expr, Channel.name)
+        base_stmt = base_stmt.order_by(day_expr, Channel.name)
 
-        result = await self._session.execute(stmt)
-        return list(result.all())
+        filtered_interactions = apply_interaction_filters(
+            select(
+                Interaction.id.label("interaction_id"),
+                cast(Interaction.start_time, SADate).label("day"),
+                Channel.name.label("campaign_name"),
+            )
+            .select_from(Interaction)
+            .join(Channel, Interaction.channel_id == Channel.id)
+            .where(Interaction.channel_id.isnot(None)),
+            **filter_kwargs,
+        ).subquery("filtered_funnel_daily_interactions")
+
+        rating_lateral = (
+            select(
+                func.count(case((Message.rating == "LIKE", 1))).label("like_count"),
+                func.count(case((Message.rating == "DISLIKE", 1))).label("dislike_count"),
+            )
+            .select_from(Message)
+            .where(Message.interaction_id == filtered_interactions.c.interaction_id)
+            .lateral("funnel_daily_rating_lateral")
+        )
+
+        ratings_stmt = (
+            select(
+                filtered_interactions.c.day.label("day"),
+                filtered_interactions.c.campaign_name.label("campaign_name"),
+                func.coalesce(func.sum(rating_lateral.c.like_count), 0).label("like_count"),
+                func.coalesce(func.sum(rating_lateral.c.dislike_count), 0).label("dislike_count"),
+            )
+            .select_from(filtered_interactions)
+            .outerjoin(rating_lateral, true())
+            .group_by(filtered_interactions.c.day, filtered_interactions.c.campaign_name)
+            .order_by(filtered_interactions.c.day, filtered_interactions.c.campaign_name)
+        )
+
+        base_result = await self._session.execute(base_stmt)
+        ratings_result = await self._session.execute(ratings_stmt)
+        base_rows = list(base_result.all())
+        ratings_by_key = {(row.day, row.campaign_name): row for row in ratings_result.all()}
+
+        merged_rows: list[Any] = []
+        for base_row in base_rows:
+            rating_row = ratings_by_key.get((base_row.day, base_row.campaign_name))
+            merged_rows.append(
+                SimpleNamespace(
+                    day=base_row.day,
+                    campaign_name=base_row.campaign_name,
+                    start_count=base_row.start_count,
+                    active_count=base_row.active_count,
+                    link_count=base_row.link_count,
+                    phone_count=base_row.phone_count,
+                    transfered_to_operator_count=base_row.transfered_to_operator_count,
+                    like_count=rating_row.like_count if rating_row is not None else 0,
+                    dislike_count=rating_row.dislike_count if rating_row is not None else 0,
+                )
+            )
+        return merged_rows
 
     async def get_result_distribution_rows(
         self,
