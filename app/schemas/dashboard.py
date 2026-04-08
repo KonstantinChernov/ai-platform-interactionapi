@@ -1,6 +1,6 @@
 """Dashboard statistics schemas for API request/response."""
 
-from datetime import date
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field
 
@@ -10,8 +10,8 @@ from app.infra.db.models.enums import SourceType
 class DateRangeResponse(BaseModel):
     """Date range used in the query."""
 
-    start_date: date
-    end_date: date
+    start_date: datetime
+    end_date: datetime
 
 
 # --- Endpoint 1: Campaign Statistics ---

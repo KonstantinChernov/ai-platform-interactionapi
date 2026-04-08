@@ -1,6 +1,6 @@
 """Dashboard statistics API endpoints."""
 
-from datetime import date
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -21,8 +21,8 @@ router = APIRouter(prefix="/interactions/dashboard", tags=["Dashboard Statistics
 
 async def _get_dashboard_filter_params(
     project_id: UUID = Query(..., description="Project ID (required)"),
-    start_date: date | None = Query(default=None, description="Start date (default: today)"),
-    end_date: date | None = Query(default=None, description="End date (default: today)"),
+    start_date: datetime | None = Query(default=None, description="Filter by start_time >= start_date"),
+    end_date: datetime | None = Query(default=None, description="Filter by start_time <= end_date"),
     source: SourceType | None = Query(default=None, description="Filter by source (ROBOT/OPERATOR)"),
     dialog_type: DialogType | None = Query(default=None, description="Filter by dialog type (RASA/LLM)"),
     channel_id: UUID | None = Query(default=None, description="Filter by channel ID"),

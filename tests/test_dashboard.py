@@ -74,7 +74,10 @@ def _make_campaign_response(**overrides: Any) -> CampaignStatisticsResponse:
             long_interactions=0,
             long_interactions_percentage=0.0,
         ),
-        "date_range": DateRangeResponse(start_date=date(2026, 3, 19), end_date=date(2026, 3, 19)),
+        "date_range": DateRangeResponse(
+            start_date=datetime(2026, 3, 19, 0, 0, 0),
+            end_date=datetime(2026, 3, 19, 23, 59, 59),
+        ),
         "filters": CampaignStatsFilters(channel_name=None, source=None),
     }
     defaults.update(overrides)
@@ -113,7 +116,10 @@ def _make_result_response(**overrides: Any) -> ResultStatisticsResponse:
     defaults: dict[str, Any] = {
         "all_interactions": empty_block,
         "long_interactions": empty_block,
-        "date_range": DateRangeResponse(start_date=date(2026, 3, 19), end_date=date(2026, 3, 19)),
+        "date_range": DateRangeResponse(
+            start_date=datetime(2026, 3, 19, 0, 0, 0),
+            end_date=datetime(2026, 3, 19, 23, 59, 59),
+        ),
         "filters": ResultStatsFilters(result_call=None, channel_name=None, source=None),
     }
     defaults.update(overrides)
@@ -187,16 +193,16 @@ class TestDashboardServiceCampaignStats:
         with patch.object(service._repo, "get_campaign_statistics_rows", new_callable=AsyncMock, return_value=rows):
             result = await service.get_campaign_statistics(
                 project_id=PROJECT_ID,
-                start_date=date(2026, 1, 1),
-                end_date=date(2026, 1, 31),
+                start_date=datetime(2026, 1, 1, 0, 0, 0),
+                end_date=datetime(2026, 1, 31, 23, 59, 59),
             )
 
         assert result.totals.total_interactions == 10
         assert result.totals.long_interactions == 4
         assert result.totals.long_interactions_percentage == 40.0
         assert len(result.campaigns) == 2
-        assert result.date_range.start_date == date(2026, 1, 1)
-        assert result.date_range.end_date == date(2026, 1, 31)
+        assert result.date_range.start_date == datetime(2026, 1, 1, 0, 0, 0)
+        assert result.date_range.end_date == datetime(2026, 1, 31, 23, 59, 59)
         assert result.filters.channel_name is None
 
     @pytest.mark.asyncio
@@ -212,8 +218,8 @@ class TestDashboardServiceCampaignStats:
         ) as mock_repo:
             result = await service.get_campaign_statistics(
                 project_id=PROJECT_ID,
-                start_date=date(2026, 1, 1),
-                end_date=date(2026, 1, 31),
+                start_date=datetime(2026, 1, 1, 0, 0, 0),
+                end_date=datetime(2026, 1, 31, 23, 59, 59),
                 channel_name=["camp_x"],
                 source=SourceType.ROBOT,
             )
@@ -239,8 +245,8 @@ class TestDashboardServiceCampaignStats:
         ) as mock_repo:
             await service.get_campaign_statistics(
                 project_id=PROJECT_ID,
-                start_date=date(2026, 1, 1),
-                end_date=date(2026, 1, 31),
+                start_date=datetime(2026, 1, 1, 0, 0, 0),
+                end_date=datetime(2026, 1, 31, 23, 59, 59),
                 source=SourceType.ROBOT,
                 channel_id=channel_id,
                 status="completed",
@@ -361,8 +367,8 @@ class TestDashboardServiceFunnelStats:
         ):
             await service.get_funnel_statistics(
                 project_id=PROJECT_ID,
-                start_date=date(2026, 1, 1),
-                end_date=date(2026, 1, 31),
+                start_date=datetime(2026, 1, 1, 0, 0, 0),
+                end_date=datetime(2026, 1, 31, 23, 59, 59),
                 source=SourceType.ROBOT,
                 channel_name=["web"],
                 status="completed",
@@ -559,8 +565,8 @@ class TestDashboardServiceResultStats:
         ) as mock_repo:
             result = await service.get_result_statistics(
                 project_id=PROJECT_ID,
-                start_date=date(2026, 1, 1),
-                end_date=date(2026, 1, 31),
+                start_date=datetime(2026, 1, 1, 0, 0, 0),
+                end_date=datetime(2026, 1, 31, 23, 59, 59),
             )
 
         assert mock_repo.call_count == 2
@@ -713,12 +719,13 @@ class TestCampaignStatisticsEndpoint:
             mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
 
             response = await test_client.get(
-                f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}" "&start_date=2026-01-01&end_date=2026-01-31"
+                f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}"
+                "&start_date=2026-01-01T10:30:00&end_date=2026-01-31T18:45:30"
             )
             assert response.status_code == 200
             call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
-            assert call_kwargs["start_date"] == date(2026, 1, 1)
-            assert call_kwargs["end_date"] == date(2026, 1, 31)
+            assert call_kwargs["start_date"] == datetime(2026, 1, 1, 10, 30, 0)
+            assert call_kwargs["end_date"] == datetime(2026, 1, 31, 18, 45, 30)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -938,6 +945,22 @@ class TestFunnelStatisticsEndpoint:
             assert call_kwargs["channel_name"] == ["web_cpc", "sms"]
 
     @pytest.mark.asyncio
+    async def test_datetime_params_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_funnel_statistics.return_value = _make_funnel_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}"
+                "&start_date=2026-01-01T10:30:00&end_date=2026-01-31T18:45:30"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_funnel_statistics.call_args.kwargs
+            assert call_kwargs["start_date"] == datetime(2026, 1, 1, 10, 30, 0)
+            assert call_kwargs["end_date"] == datetime(2026, 1, 31, 18, 45, 30)
+
+    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "param,value,expected_key,expected_value",
         [
@@ -1068,6 +1091,22 @@ class TestResultStatisticsEndpoint:
             assert response.status_code == 200
             call_kwargs = mock_service.get_result_statistics.call_args.kwargs
             assert call_kwargs["channel_name"] == ["web_cpc", "sms"]
+
+    @pytest.mark.asyncio
+    async def test_datetime_params_forwarded(self, test_client: AsyncClient) -> None:
+        with pytest.MonkeyPatch.context() as mp:
+            mock_service = AsyncMock()
+            mock_service.get_result_statistics.return_value = _make_result_response()
+            mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
+
+            response = await test_client.get(
+                f"{BASE_URL_RESULT}?project_id={PROJECT_ID}"
+                "&start_date=2026-01-01T10:30:00&end_date=2026-01-31T18:45:30"
+            )
+            assert response.status_code == 200
+            call_kwargs = mock_service.get_result_statistics.call_args.kwargs
+            assert call_kwargs["start_date"] == datetime(2026, 1, 1, 10, 30, 0)
+            assert call_kwargs["end_date"] == datetime(2026, 1, 31, 18, 45, 30)
 
     @pytest.mark.asyncio
     async def test_long_call_threshold_forwarded(self, test_client: AsyncClient) -> None:
