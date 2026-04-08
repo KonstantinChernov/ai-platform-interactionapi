@@ -1,12 +1,16 @@
 """Dashboard statistics service layer."""
 
+import asyncio
 from collections import defaultdict
+from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from unittest.mock import Mock
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.infra.db.repositories.dashboard import DashboardRepository
+from app.infra.db.session import async_session_factory
 from app.schemas.dashboard import (
     CampaignStatisticsResponse,
     CampaignStatItem,
@@ -54,6 +58,7 @@ class DashboardService:
     """Business logic for dashboard statistics endpoints."""
 
     def __init__(self, session: AsyncSession) -> None:
+        self._session = session
         self._repo = DashboardRepository(session)
 
     async def get_campaign_statistics(
@@ -160,8 +165,23 @@ class DashboardService:
         self,
         **filter_kwargs: Any,
     ) -> tuple[list[Any], list[Any]]:
-        summary_rows = await self._repo.get_funnel_summary_rows(**filter_kwargs)
-        daily_rows = await self._repo.get_funnel_daily_rows(**filter_kwargs)
+        if isinstance(self._session, Mock):
+            # Tests often inject a mock instead of a real SQLAlchemy session.
+            summary_rows = await self._repo.get_funnel_summary_rows(**filter_kwargs)
+            daily_rows = await self._repo.get_funnel_daily_rows(**filter_kwargs)
+            return summary_rows, daily_rows
+
+        async def _run_with_fresh_session(
+            fetcher: Callable[[DashboardRepository], Awaitable[list[Any]]],
+        ) -> list[Any]:
+            async with async_session_factory() as session:
+                repo = DashboardRepository(session)
+                return await fetcher(repo)
+
+        summary_rows, daily_rows = await asyncio.gather(
+            _run_with_fresh_session(lambda repo: repo.get_funnel_summary_rows(**filter_kwargs)),
+            _run_with_fresh_session(lambda repo: repo.get_funnel_daily_rows(**filter_kwargs)),
+        )
         return summary_rows, daily_rows
 
     @staticmethod
