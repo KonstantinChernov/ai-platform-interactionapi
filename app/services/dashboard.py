@@ -44,6 +44,12 @@ def _two_months_ago(from_date: date) -> date:
     return from_date - timedelta(days=60)
 
 
+def _as_datetime(value: datetime | date) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    return datetime.combine(value, datetime.min.time())
+
+
 class DashboardService:
     """Business logic for dashboard statistics endpoints."""
 
@@ -56,8 +62,8 @@ class DashboardService:
         long_call_threshold: int = 120,
         **filter_kwargs: Any,
     ) -> CampaignStatisticsResponse:
-        sd = filter_kwargs.get("start_date") or _today()
-        ed = filter_kwargs.get("end_date") or _today()
+        sd: datetime | date = filter_kwargs.get("start_date") or _today()
+        ed: datetime | date = filter_kwargs.get("end_date") or _today()
         filter_kwargs["start_date"] = sd
         filter_kwargs["end_date"] = ed
 
@@ -78,7 +84,7 @@ class DashboardService:
                 long_interactions=grand_long,
                 long_interactions_percentage=_safe_pct(grand_long, grand_total),
             ),
-            date_range=DateRangeResponse(start_date=sd, end_date=ed),
+            date_range=DateRangeResponse(start_date=_as_datetime(sd), end_date=_as_datetime(ed)),
             filters=CampaignStatsFilters(
                 channel_name=filter_kwargs.get("channel_name"),
                 source=filter_kwargs.get("source"),
@@ -122,8 +128,8 @@ class DashboardService:
         self,
         **filter_kwargs: Any,
     ) -> FunnelStatisticsResponse:
-        ed = filter_kwargs.get("end_date") or _today()
-        sd = filter_kwargs.get("start_date") or _two_months_ago(ed)
+        ed: datetime | date = filter_kwargs.get("end_date") or _today()
+        sd: datetime | date = filter_kwargs.get("start_date") or _two_months_ago(ed)
         filter_kwargs["start_date"] = sd
         filter_kwargs["end_date"] = ed
 
@@ -253,8 +259,8 @@ class DashboardService:
         long_call_threshold: int = 120,
         **filter_kwargs: Any,
     ) -> ResultStatisticsResponse:
-        sd = filter_kwargs.get("start_date") or _today()
-        ed = filter_kwargs.get("end_date") or _today()
+        sd: datetime | date = filter_kwargs.get("start_date") or _today()
+        ed: datetime | date = filter_kwargs.get("end_date") or _today()
         filter_kwargs["start_date"] = sd
         filter_kwargs["end_date"] = ed
 
@@ -267,7 +273,7 @@ class DashboardService:
         return ResultStatisticsResponse(
             all_interactions=self._build_result_block(all_rows),
             long_interactions=self._build_result_block(long_rows),
-            date_range=DateRangeResponse(start_date=sd, end_date=ed),
+            date_range=DateRangeResponse(start_date=_as_datetime(sd), end_date=_as_datetime(ed)),
             filters=ResultStatsFilters(
                 result_call=filter_kwargs.get("result_call"),
                 channel_name=filter_kwargs.get("channel_name"),

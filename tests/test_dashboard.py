@@ -712,20 +712,48 @@ class TestCampaignStatisticsEndpoint:
             assert call_kwargs["long_call_threshold"] == 60
 
     @pytest.mark.asyncio
-    async def test_date_params_forwarded(self, test_client: AsyncClient) -> None:
+    @pytest.mark.parametrize(
+        ("start_value", "end_value", "expected_start", "expected_end"),
+        [
+            (
+                "2026-02-17T00:00:00+04:00",
+                "2026-02-18T00:00:00+04:00",
+                datetime.fromisoformat("2026-02-17T00:00:00+04:00"),
+                datetime.fromisoformat("2026-02-18T00:00:00+04:00"),
+            ),
+            (
+                "2026-02-17",
+                "2026-02-18",
+                datetime(2026, 2, 17, 0, 0, 0),
+                datetime(2026, 2, 18, 0, 0, 0),
+            ),
+        ],
+    )
+    async def test_date_params_forwarded(
+        self,
+        test_client: AsyncClient,
+        start_value: str,
+        end_value: str,
+        expected_start: datetime,
+        expected_end: datetime,
+    ) -> None:
         with pytest.MonkeyPatch.context() as mp:
             mock_service = AsyncMock()
             mock_service.get_campaign_statistics.return_value = _make_campaign_response()
             mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
 
             response = await test_client.get(
-                f"{BASE_URL_CAMPAIGN}?project_id={PROJECT_ID}"
-                "&start_date=2026-01-01T10:30:00&end_date=2026-01-31T18:45:30"
+                BASE_URL_CAMPAIGN,
+                params={
+                    "project_id": str(PROJECT_ID),
+                    "start_date": start_value,
+                    "end_date": end_value,
+                },
             )
             assert response.status_code == 200
             call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
-            assert call_kwargs["start_date"] == datetime(2026, 1, 1, 10, 30, 0)
-            assert call_kwargs["end_date"] == datetime(2026, 1, 31, 18, 45, 30)
+            assert call_kwargs["start_date"] == expected_start
+            assert call_kwargs["end_date"] == expected_end
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -945,20 +973,48 @@ class TestFunnelStatisticsEndpoint:
             assert call_kwargs["channel_name"] == ["web_cpc", "sms"]
 
     @pytest.mark.asyncio
-    async def test_datetime_params_forwarded(self, test_client: AsyncClient) -> None:
+    @pytest.mark.parametrize(
+        ("start_value", "end_value", "expected_start", "expected_end"),
+        [
+            (
+                "2026-02-17T00:00:00+04:00",
+                "2026-02-18T00:00:00+04:00",
+                datetime.fromisoformat("2026-02-17T00:00:00+04:00"),
+                datetime.fromisoformat("2026-02-18T00:00:00+04:00"),
+            ),
+            (
+                "2026-02-17",
+                "2026-02-18",
+                datetime(2026, 2, 17, 0, 0, 0),
+                datetime(2026, 2, 18, 0, 0, 0),
+            ),
+        ],
+    )
+    async def test_datetime_params_forwarded(
+        self,
+        test_client: AsyncClient,
+        start_value: str,
+        end_value: str,
+        expected_start: datetime,
+        expected_end: datetime,
+    ) -> None:
         with pytest.MonkeyPatch.context() as mp:
             mock_service = AsyncMock()
             mock_service.get_funnel_statistics.return_value = _make_funnel_response()
             mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
 
             response = await test_client.get(
-                f"{BASE_URL_FUNNEL}?project_id={PROJECT_ID}"
-                "&start_date=2026-01-01T10:30:00&end_date=2026-01-31T18:45:30"
+                BASE_URL_FUNNEL,
+                params={
+                    "project_id": str(PROJECT_ID),
+                    "start_date": start_value,
+                    "end_date": end_value,
+                },
             )
             assert response.status_code == 200
             call_kwargs = mock_service.get_funnel_statistics.call_args.kwargs
-            assert call_kwargs["start_date"] == datetime(2026, 1, 1, 10, 30, 0)
-            assert call_kwargs["end_date"] == datetime(2026, 1, 31, 18, 45, 30)
+            assert call_kwargs["start_date"] == expected_start
+            assert call_kwargs["end_date"] == expected_end
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1093,20 +1149,48 @@ class TestResultStatisticsEndpoint:
             assert call_kwargs["channel_name"] == ["web_cpc", "sms"]
 
     @pytest.mark.asyncio
-    async def test_datetime_params_forwarded(self, test_client: AsyncClient) -> None:
+    @pytest.mark.parametrize(
+        ("start_value", "end_value", "expected_start", "expected_end"),
+        [
+            (
+                "2026-02-17T00:00:00+04:00",
+                "2026-02-18T00:00:00+04:00",
+                datetime.fromisoformat("2026-02-17T00:00:00+04:00"),
+                datetime.fromisoformat("2026-02-18T00:00:00+04:00"),
+            ),
+            (
+                "2026-02-17",
+                "2026-02-18",
+                datetime(2026, 2, 17, 0, 0, 0),
+                datetime(2026, 2, 18, 0, 0, 0),
+            ),
+        ],
+    )
+    async def test_datetime_params_forwarded(
+        self,
+        test_client: AsyncClient,
+        start_value: str,
+        end_value: str,
+        expected_start: datetime,
+        expected_end: datetime,
+    ) -> None:
         with pytest.MonkeyPatch.context() as mp:
             mock_service = AsyncMock()
             mock_service.get_result_statistics.return_value = _make_result_response()
             mp.setattr("app.api.dashboard.DashboardService", lambda db: mock_service)
 
             response = await test_client.get(
-                f"{BASE_URL_RESULT}?project_id={PROJECT_ID}"
-                "&start_date=2026-01-01T10:30:00&end_date=2026-01-31T18:45:30"
+                BASE_URL_RESULT,
+                params={
+                    "project_id": str(PROJECT_ID),
+                    "start_date": start_value,
+                    "end_date": end_value,
+                },
             )
             assert response.status_code == 200
             call_kwargs = mock_service.get_result_statistics.call_args.kwargs
-            assert call_kwargs["start_date"] == datetime(2026, 1, 1, 10, 30, 0)
-            assert call_kwargs["end_date"] == datetime(2026, 1, 31, 18, 45, 30)
+            assert call_kwargs["start_date"] == expected_start
+            assert call_kwargs["end_date"] == expected_end
 
     @pytest.mark.asyncio
     async def test_long_call_threshold_forwarded(self, test_client: AsyncClient) -> None:
