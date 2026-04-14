@@ -16,10 +16,11 @@ if TYPE_CHECKING:
     from app.infra.db.models.deltam_meta import DeltamMeta
     from app.infra.db.models.genesys_meta import GenesysMeta
     from app.infra.db.models.llm_meta import LlmMeta
-    from app.infra.db.models.message import Message
     from app.infra.db.models.project import Project
     from app.infra.db.models.quality_control import InteractionQualityControl
     from app.infra.db.models.rasa_meta import RasaMeta
+
+from app.infra.db.models.message import Message
 
 
 class Interaction(Base):
@@ -105,7 +106,11 @@ class Interaction(Base):
     # Relationships
     project: Mapped["Project"] = relationship("Project", back_populates="interactions")
     channel: Mapped["Channel | None"] = relationship("Channel", back_populates="interactions")
-    messages: Mapped[list["Message"]] = relationship("Message", back_populates="interaction")
+    messages: Mapped[list["Message"]] = relationship(
+        "Message",
+        back_populates="interaction",
+        order_by=(Message.message_time, Message.id),
+    )
     quality_controls: Mapped[list["InteractionQualityControl"]] = relationship(
         "InteractionQualityControl", back_populates="interaction"
     )

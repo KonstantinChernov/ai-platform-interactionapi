@@ -267,7 +267,8 @@ class ExportService:
             if interaction.quality_controls:
                 ai_reasoning = interaction.quality_controls[0].ai_reasoning
 
-            sorted_messages = sorted(interaction.messages, key=lambda m: m.message_time)
+            # Same ordering key as Interaction.messages (message_time, id).
+            sorted_messages = sorted(interaction.messages, key=lambda m: (m.message_time, m.id))
 
             for message in sorted_messages:
                 row = build_export_row(
