@@ -5,7 +5,7 @@
 - Use $(poetry env activate) for venv.
 - Complete the task fully, including verification.
 - Push the release branch to the github remote and open a merge request or pull request per project docs (e.g. docs/mr/format.md if GitLab; GitHub PR if that is the workflow).
-- Make a raw markdown of changes to copy-paste and use as a PR description
+- Make a raw markdown of changes introduced to release to copy-paste and use as a PR description
 
 Release branch integration — state these in the plan (remote + branch):
 - Production: remote **`github`**, branch **`main`** (ref: `github/main`).
