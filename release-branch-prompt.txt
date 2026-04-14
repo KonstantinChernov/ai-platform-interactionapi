@@ -6,9 +6,9 @@
 - Complete the task fully, including verification.
 - Push the release branch to the github remote and open a merge request or pull request per project docs (e.g. docs/mr/format.md if GitLab; GitHub PR if that is the workflow).
 
-Release branch integration — state these refs explicitly in the plan:
-- Production target: github/main
-- Test / source: origin/main
+Release branch integration — state these in the plan (remote + branch):
+- Production: remote **`github`**, branch **`main`** (ref: `github/main`).
+- Test / source: remote **`origin`**, branch **`main`** (ref: `origin/main`).
 
 Rules:
 - Build a release branch from github/main and integrate everything that is on origin/main but not yet on github/main.
