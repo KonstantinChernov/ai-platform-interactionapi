@@ -1,0 +1,16 @@
+- Open and execute task: .cursor/tasks/000-release-branch.md
+- Work strictly according to Core Rules.
+- Use a dedicated branch for the release work. Name it by **looking up the existing convention in git history on the prod remote** (git fetch prod; inspect remote branches / release refs); do not invent a new pattern — document what you matched.
+- Save the execution plan to .cursor/plans/ before implementation (required for non-trivial steps; pure-git-only runs may reference the task file).
+- Use $(poetry env activate) for venv.
+- Complete the task fully, including verification.
+- Push the release branch to the github remote and open a merge request or pull request per project docs (e.g. docs/mr/format.md if GitLab; GitHub PR if that is the workflow).
+
+Release branch integration — state these refs explicitly in the plan:
+- Production target: github/main
+- Test / source: origin/main
+
+Rules:
+- Build a release branch from github/main and integrate everything that is on origin/main but not yet on github/main.
+- Exclude .deploy from following source: keep production’s .deploy (from github/main) unless the human explicitly approves taking source’s .deploy.
+- Merge conflicts: origin/main is source of truth except under .deploy/ (there prefer github/main). Ask the human for confirmation on ambiguous conflicts.
