@@ -39,6 +39,7 @@ def _build_filter_kwargs(
     channel_name: list[str] | None,
     tools_used: list[str] | None,
     feedback: list[str] | None,
+    feedback_other: bool,
     message_content_search: str | None,
     aiph_scenario_path: str | None,
     hangup_reason: str | None,
@@ -73,6 +74,7 @@ def _build_filter_kwargs(
         "channel_name": channel_name,
         "tools_used": tools_used,
         "feedback": feedback,
+        "feedback_other": feedback_other,
         "message_content_search": message_content_search,
         "aiph_scenario_path": aiph_scenario_path,
         "hangup_reason": hangup_reason,
@@ -142,7 +144,11 @@ async def list_interactions(
     ),
     feedback: list[str] | None = Query(
         default=None,
-        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+        description="Filter by predefined feedback codes (multi-select, e.g. normal.1); matches ru/uz text per code",
+    ),
+    feedback_other: bool = Query(
+        default=False,
+        description="When true, include rows where feedback is outside predefined options (OR with code filter)",
     ),
     message_content_search: str | None = Query(
         default=None, description="Search interactions by message content (case-insensitive partial match)"
@@ -200,6 +206,7 @@ async def list_interactions(
         channel_name=channel_name,
         tools_used=tools_used,
         feedback=feedback,
+        feedback_other=feedback_other,
         message_content_search=message_content_search,
         aiph_scenario_path=aiph_scenario_path,
         hangup_reason=hangup_reason,
@@ -221,6 +228,7 @@ async def list_interactions(
     },
     summary="Get Filter Options",
     description="Return available filter-option values scoped by the same filters as the list endpoint. "
+    "The `feedback` key lists predefined options from `feedback_options` (code, ru, uz). "
     "This is a standalone endpoint so the frontend can load filters independently "
     "of the interaction list.",
 )
@@ -247,7 +255,8 @@ async def get_filter_options(
     is_transfered_to_operator: bool | None = Query(default=None, description="Filter by transferred flag"),
     channel_name: list[str] | None = Query(default=None, description="Filter by channel name"),
     tools_used: list[str] | None = Query(default=None, description="Filter by tools used"),
-    feedback: list[str] | None = Query(default=None, description="Filter by feedback"),
+    feedback: list[str] | None = Query(default=None, description="Filter by feedback codes"),
+    feedback_other: bool = Query(default=False, description="Filter by feedback outside predefined labels"),
     message_content_search: str | None = Query(default=None, description="Search by message content"),
     aiph_scenario_path: str | None = Query(default=None, max_length=500, description="Filter by scenario path"),
     hangup_reason: str | None = Query(default=None, max_length=100, description="Filter by hangup reason"),
@@ -284,6 +293,7 @@ async def get_filter_options(
         channel_name=channel_name,
         tools_used=tools_used,
         feedback=feedback,
+        feedback_other=feedback_other,
         message_content_search=message_content_search,
         aiph_scenario_path=aiph_scenario_path,
         hangup_reason=hangup_reason,

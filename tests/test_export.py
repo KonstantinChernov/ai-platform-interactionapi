@@ -900,6 +900,7 @@ class TestExportDialogsFilterParams:
         from app.schemas.export import ExportDialogsFilterParams
 
         params = ExportDialogsFilterParams()
+        assert params.feedback_other is False
         assert params.project_id is None
         assert params.channel_id is None
         assert params.dialog_type is None
@@ -973,6 +974,7 @@ class TestExportDialogsFilterParams:
         assert params.channel_name is None
         assert params.tools_used is None
         assert params.feedback is None
+        assert params.feedback_other is False
 
     def test_new_filter_fields_accept_valid_values(self) -> None:
         from app.schemas.export import ExportDialogsFilterParams
@@ -1062,8 +1064,28 @@ async def test_export_dialogs_new_filters_default_to_none(
         assert kw["channel_name"] is None
         assert kw["tools_used"] is None
         assert kw["feedback"] is None
+        assert kw["feedback_other"] is False
         assert kw["duration_min"] is None
         assert kw["duration_max"] is None
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_forwards_feedback_other(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Export forwards feedback_other to match list semantics."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx.return_value = b""
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs?feedback_other=true&feedback=normal.1")
+
+        assert response.status_code == 200
+        kw = mock_service.export_dialogs_xlsx.call_args.kwargs
+        assert kw["feedback_other"] is True
+        assert kw["feedback"] == ["normal.1"]
 
 
 @pytest.mark.asyncio
@@ -1082,12 +1104,14 @@ async def test_export_service_forwards_new_filters_to_repo() -> None:
         channel_name=["support"],
         tools_used=["rag_tool"],
         feedback=["positive"],
+        feedback_other=True,
     )
 
     call_kwargs = mock_repo.get_for_export.call_args.kwargs
     assert call_kwargs["channel_name"] == ["support"]
     assert call_kwargs["tools_used"] == ["rag_tool"]
     assert call_kwargs["feedback"] == ["positive"]
+    assert call_kwargs["feedback_other"] is True
 
 
 @pytest.mark.asyncio

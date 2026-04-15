@@ -852,6 +852,7 @@ class TestCampaignStatisticsEndpoint:
             call_kwargs = mock_service.get_campaign_statistics.call_args.kwargs
             assert call_kwargs["tools_used"] == ["tool_a", "tool_b"]
             assert call_kwargs["feedback"] == ["good", "bad"]
+            assert call_kwargs["feedback_other"] is False
             assert call_kwargs["result_call"] == ["link provided", "no_result"]
             assert call_kwargs["tts_score"] == [1, 3]
 
