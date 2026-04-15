@@ -47,7 +47,11 @@ class ExportDialogsFilterParams(BaseModel):
     )
     feedback: list[str] | None = Field(
         default=None,
-        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+        description="Filter by predefined feedback codes (multi-select); matches stored text via feedback_options",
+    )
+    feedback_other: bool = Field(
+        default=False,
+        description="When true, include rows with feedback outside predefined ru/uz (same semantics as list)",
     )
     message_content_search: str | None = Field(
         default=None,

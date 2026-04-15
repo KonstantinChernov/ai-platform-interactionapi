@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import exists, literal, or_
+from sqlalchemy import and_, exists, literal, or_, select, union_all
 
 from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
 
@@ -41,6 +41,7 @@ def apply_interaction_filters(
     channel_name: list[str] | None = None,
     tools_used: list[str] | None = None,
     feedback: list[str] | None = None,
+    feedback_other: bool = False,
     message_content_search: str | None = None,
     aiph_scenario_path: str | None = None,
     hangup_reason: str | None = None,
@@ -67,6 +68,7 @@ def apply_interaction_filters(
         If ``False`` and ``dialog_type`` is given, a JOIN is added automatically.
     """
     from app.infra.db.models.channel import Channel
+    from app.infra.db.models.feedback_option import FeedbackOption
     from app.infra.db.models.interaction import Interaction
     from app.infra.db.models.llm_meta import LlmMeta
     from app.infra.db.models.message import Message
@@ -133,18 +135,52 @@ def apply_interaction_filters(
     if tools_used is not None:
         query = query.where(Interaction.tools_used.overlap(tools_used))
 
-    if feedback is not None:
-        query = query.where(
+    fo = FeedbackOption
+    feedback_parts: list[Any] = []
+
+    if feedback:
+        texts_sq = (
+            union_all(
+                select(fo.ru.label("t")).where(fo.code.in_(feedback)),
+                select(fo.uz.label("t")).where(fo.code.in_(feedback)),
+            )
+        ).subquery()
+        in_sel = select(texts_sq.c.t)
+        feedback_parts.append(
             or_(
-                Interaction.feedback.in_(feedback),
+                Interaction.feedback.in_(in_sel),
                 exists()
                 .where(
                     Message.interaction_id == Interaction.id,
-                    Message.feedback.in_(feedback),
+                    Message.feedback.in_(in_sel),
                 )
                 .correlate(Interaction),
             )
         )
+
+    if feedback_other:
+        all_sq = union_all(select(fo.ru.label("t")), select(fo.uz.label("t"))).subquery()
+        not_in_sel = select(all_sq.c.t)
+        feedback_parts.append(
+            or_(
+                and_(
+                    Interaction.feedback.isnot(None),
+                    Interaction.feedback.notin_(not_in_sel),
+                ),
+                exists()
+                .where(
+                    Message.interaction_id == Interaction.id,
+                    Message.feedback.isnot(None),
+                    Message.feedback.notin_(not_in_sel),
+                )
+                .correlate(Interaction),
+            )
+        )
+
+    if len(feedback_parts) == 1:
+        query = query.where(feedback_parts[0])
+    elif len(feedback_parts) == 2:
+        query = query.where(or_(*feedback_parts))
 
     if message_content_search is not None:
         escaped_search = _escape_like(message_content_search)

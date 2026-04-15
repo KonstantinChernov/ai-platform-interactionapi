@@ -1925,6 +1925,30 @@ async def test_list_interactions_new_filters_default_to_none(
         assert call_kwargs["channel_name"] is None
         assert call_kwargs["tools_used"] is None
         assert call_kwargs["feedback"] is None
+        assert call_kwargs["feedback_other"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_interactions_forwards_feedback_other(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """feedback_other is forwarded to the service (default false)."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = InteractionListResponse(
+            items=[],
+            total=0,
+            offset=0,
+            limit=20,
+        )
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions?feedback_other=true")
+
+        assert response.status_code == 200
+        call_kwargs = mock_service.list_interactions.call_args.kwargs
+        assert call_kwargs["feedback_other"] is True
 
 
 @pytest.mark.asyncio

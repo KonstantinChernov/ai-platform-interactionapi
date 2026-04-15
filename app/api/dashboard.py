@@ -59,7 +59,11 @@ async def _get_dashboard_filter_params(
     ),
     feedback: list[str] | None = Query(
         default=None,
-        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+        description="Filter by predefined feedback codes (multi-select)",
+    ),
+    feedback_other: bool = Query(
+        default=False,
+        description="When true, include rows where feedback is outside predefined options",
     ),
     message_content_search: str | None = Query(
         default=None, description="Search interactions by message content (case-insensitive partial match)"
@@ -113,6 +117,7 @@ async def _get_dashboard_filter_params(
         "channel_name": channel_name,
         "tools_used": tools_used,
         "feedback": feedback,
+        "feedback_other": feedback_other,
         "message_content_search": message_content_search,
         "aiph_scenario_path": aiph_scenario_path,
         "hangup_reason": hangup_reason,

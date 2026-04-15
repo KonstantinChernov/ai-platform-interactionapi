@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
-from sqlalchemy import func, literal, select, union
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -259,6 +259,7 @@ class InteractionRepository:
         channel_name: list[str] | None = None,
         tools_used: list[str] | None = None,
         feedback: list[str] | None = None,
+        feedback_other: bool = False,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -305,6 +306,7 @@ class InteractionRepository:
             channel_name=channel_name,
             tools_used=tools_used,
             feedback=feedback,
+            feedback_other=feedback_other,
             message_content_search=message_content_search,
             aiph_scenario_path=aiph_scenario_path,
             hangup_reason=hangup_reason,
@@ -344,6 +346,7 @@ class InteractionRepository:
         channel_name: list[str] | None = None,
         tools_used: list[str] | None = None,
         feedback: list[str] | None = None,
+        feedback_other: bool = False,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -392,6 +395,7 @@ class InteractionRepository:
             channel_name=channel_name,
             tools_used=tools_used,
             feedback=feedback,
+            feedback_other=feedback_other,
             message_content_search=message_content_search,
             aiph_scenario_path=aiph_scenario_path,
             hangup_reason=hangup_reason,
@@ -542,34 +546,15 @@ class InteractionRepository:
 
         tasks.append(("tools_used", _tools_used_task))
 
-        # -- feedback UNION --
+        async def _feedback_options_task(session: AsyncSession) -> list[dict[str, str]]:
+            from app.infra.db.models.feedback_option import FeedbackOption
 
-        async def _feedback_task(session: AsyncSession) -> list[str]:
-            message_model = self._get_message_model()
+            fo = FeedbackOption
+            q: Any = select(fo.code, fo.ru, fo.uz).order_by(fo.code)
+            rows = await session.execute(q)
+            return [{"code": r.code, "ru": r.ru, "uz": r.uz} for r in rows.all()]
 
-            interaction_q: Any = (
-                select(interaction_model.feedback.label("feedback_value"))
-                .select_from(interaction_model)
-                .where(interaction_model.feedback.isnot(None))
-            )
-            if needs_project_join:
-                interaction_q = interaction_q.join(project_model, interaction_model.project_id == project_model.id)
-            interaction_q = self._apply_common_filters(interaction_q, interaction_model, project_model, **filter_kwargs)
-
-            message_q: Any = (
-                select(message_model.feedback.label("feedback_value"))
-                .select_from(message_model)
-                .join(interaction_model, message_model.interaction_id == interaction_model.id)
-                .where(message_model.feedback.isnot(None))
-            )
-            if needs_project_join:
-                message_q = message_q.join(project_model, interaction_model.project_id == project_model.id)
-            message_q = self._apply_common_filters(message_q, interaction_model, project_model, **filter_kwargs)
-
-            rows = await session.execute(union(interaction_q, message_q))
-            return [v for (v,) in rows.all()]
-
-        tasks.append(("feedback", _feedback_task))
+        tasks.append(("feedback", _feedback_options_task))
 
         # -- channel_id + channel_name via EXISTS on the small channel table --
 
@@ -641,6 +626,7 @@ class InteractionRepository:
         channel_name: list[str] | None = None,
         tools_used: list[str] | None = None,
         feedback: list[str] | None = None,
+        feedback_other: bool = False,
         message_content_search: str | None = None,
         aiph_scenario_path: str | None = None,
         hangup_reason: str | None = None,
@@ -690,6 +676,7 @@ class InteractionRepository:
             channel_name=channel_name,
             tools_used=tools_used,
             feedback=feedback,
+            feedback_other=feedback_other,
             message_content_search=message_content_search,
             aiph_scenario_path=aiph_scenario_path,
             hangup_reason=hangup_reason,

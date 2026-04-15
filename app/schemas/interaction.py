@@ -84,7 +84,12 @@ class InteractionFilterParamsFull(InteractionFilterParams):
     )
     feedback: list[str] | None = Field(
         default=None,
-        description="Filter by feedback value (multi-select, matches interaction.feedback OR message.feedback)",
+        description="Filter by predefined feedback codes (multi-select, e.g. normal.1); "
+        "matches stored text against ru OR uz for each code on interaction.feedback OR message.feedback",
+    )
+    feedback_other: bool = Field(
+        default=False,
+        description="When true, include rows where interaction or message feedback is outside predefined ru/uz",
     )
     message_content_search: str | None = Field(
         default=None,
