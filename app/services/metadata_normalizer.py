@@ -8,10 +8,10 @@ import json
 import re
 from typing import Any
 
-_TOOL_TYPES = {"rag_tool", "operator", "censor"}
+_TOOL_TYPES = {"rag_tool", "loans", "operator", "censor"}
 _METADATA_TYPES = {"links", "suggestions"}
 _ALL_OUTPUT_TYPES = _TOOL_TYPES | _METADATA_TYPES
-_TOOLS_USED_ORDER = ["rag_tool", "operator", "censor"]
+_TOOLS_USED_ORDER = ["rag_tool", "loans", "operator", "censor"]
 _RAG_TOOL_CALL_RE = re.compile(r'Action:\s*rag_tool\("(.+?)"\)', re.DOTALL)
 
 
@@ -22,7 +22,7 @@ def normalize_llm_message_metadata(
 
     Returns None for empty/missing input, passes through dicts and non-list
     values unchanged.  For list input (raw event entries), produces a dict
-    with keys: thought, rag_tool, links, suggestions, censor, operator,
+    with keys: thought, rag_tool, loans, links, suggestions, censor, operator,
     tools_used — only when present in the raw data.
     """
     if raw_meta is None:
