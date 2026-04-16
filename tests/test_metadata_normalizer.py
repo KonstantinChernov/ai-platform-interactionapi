@@ -141,6 +141,44 @@ class TestRagToolParsing:
         assert "rag_tool" in result["tools_used"]
 
 
+class TestLoansParsing:
+    """loans entry parsing (parity with rag_tool)."""
+
+    def test_loans_json_string(self) -> None:
+        loans_result = [{"loanId": 180012073}]
+        raw: list[dict[str, Any]] = [
+            {"type": "loans", "data": json.dumps({"result": loans_result})},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["loans"] == {"result": loans_result}
+
+    def test_loans_already_structured(self) -> None:
+        payload = {"result": [{"loanId": 1}]}
+        raw: list[dict[str, Any]] = [
+            {"type": "loans", "data": payload},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["loans"] == payload
+
+    def test_loans_malformed_json(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "loans", "data": "not valid json {{{"},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["loans"] == "not valid json {{{"
+
+    def test_loans_in_tools_used(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "loans", "data": "{}"},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["tools_used"] == ["loans"]
+
+
 class TestLinksAndSuggestions:
     """links and suggestions parsing."""
 
@@ -274,6 +312,26 @@ class TestToolsUsed:
         result = normalize_llm_message_metadata(raw)
         assert isinstance(result, dict)
         assert result["tools_used"] == ["rag_tool", "operator", "censor"]
+
+    def test_deterministic_order_with_loans(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "censor", "data": json.dumps({"is_valid": True, "reasons": []})},
+            {"type": "operator", "data": json.dumps({"data": [], "version": 1})},
+            {"type": "loans", "data": "{}"},
+            {"type": "rag_tool", "data": "[]"},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["tools_used"] == ["rag_tool", "loans", "operator", "censor"]
+
+    def test_rag_tool_before_loans_when_both_present(self) -> None:
+        raw: list[dict[str, Any]] = [
+            {"type": "loans", "data": "[]"},
+            {"type": "rag_tool", "data": "[]"},
+        ]
+        result = normalize_llm_message_metadata(raw)
+        assert isinstance(result, dict)
+        assert result["tools_used"] == ["rag_tool", "loans"]
 
     def test_only_present_tools(self) -> None:
         raw: list[dict[str, Any]] = [
