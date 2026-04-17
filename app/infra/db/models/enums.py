@@ -44,6 +44,7 @@ class SpeakerRole(str, enum.Enum):
     USER = "USER"
     BOT = "BOT"
     OPERATOR = "OPERATOR"
+    SYSTEM = "SYSTEM"
 
 
 class GlobalUserRole(str, enum.Enum):
