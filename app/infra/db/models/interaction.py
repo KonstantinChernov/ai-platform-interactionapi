@@ -143,6 +143,7 @@ class Interaction(Base):
         Index("ix_interaction_aiph_rasa_id", "aiph_rasa_id"),
         Index("ix_interaction_duration", "duration"),
         Index("ix_interaction_hangup_reason", "hangup_reason"),
+        Index("ix_interaction_rating_not_null", "rating", postgresql_where=text("rating IS NOT NULL")),
         Index("ix_interaction_phone_number", "phone_number"),
         Index("ix_interaction_project_phone", "project_id", "phone_number"),
         Index("ix_interaction_aiph_scenario_path", "aiph_scenario_path"),

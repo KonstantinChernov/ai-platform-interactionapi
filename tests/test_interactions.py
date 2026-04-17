@@ -3015,6 +3015,57 @@ class TestRasaFilterRepositoryHangupReason:
         assert "hangup_reason" in sql.lower()
 
 
+class TestRasaFilterRepositoryInteractionRating:
+    """Tests for interaction.rating filter (exact match, not IN)."""
+
+    @staticmethod
+    def _setup_mock_session() -> AsyncMock:
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_result = MagicMock()
+        mock_result.scalars.return_value.all.return_value = []
+        mock_result.scalar_one.return_value = 0
+        mock_session.execute.return_value = mock_result
+        return mock_session
+
+    @staticmethod
+    def _make_repo(mock_session: AsyncMock) -> Any:
+        from app.infra.db.repositories.interaction import InteractionRepository
+
+        return InteractionRepository(mock_session)
+
+    @staticmethod
+    def _extract_sql(mock_session: AsyncMock) -> str:
+        query = mock_session.execute.call_args[0][0]
+        return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+    @pytest.mark.asyncio
+    async def test_get_list_with_rating_uses_equality_not_in(self) -> None:
+        """get_list with rating uses = predicate, not IN."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list(rating="good")
+
+        sql = self._extract_sql(mock_session).lower()
+        assert "rating" in sql
+        assert "rating in (" not in sql
+        assert "= 'good'" in sql or "= 'good'" in sql.replace(" ", "")
+
+    @pytest.mark.asyncio
+    async def test_get_list_without_rating_no_filter(self) -> None:
+        """get_list without rating does not filter by interaction.rating."""
+        mock_session = self._setup_mock_session()
+        repo = self._make_repo(mock_session)
+
+        await repo.get_list()
+
+        sql = self._extract_sql(mock_session).lower()
+        where_idx = sql.find("where")
+        if where_idx != -1:
+            where_clause = sql[where_idx:]
+            assert "rating" not in where_clause
+
+
 class TestRasaFilterRepositoryDialogLengthRange:
     """Tests for dialog_length range filter (min/max) in InteractionRepository."""
 
@@ -3444,6 +3495,23 @@ class TestRasaFilterServiceForwarding:
 
         assert mock_repo.get_list.call_args.kwargs["hangup_reason"] == "User"
         assert mock_repo.get_total_count.call_args.kwargs["hangup_reason"] == "User"
+
+    @pytest.mark.asyncio
+    async def test_service_forwards_rating(self) -> None:
+        """Service.list_interactions passes rating to repo."""
+        from app.services.interaction import InteractionService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = InteractionService(mock_session)
+        mock_repo = AsyncMock()
+        mock_repo.get_list.return_value = []
+        mock_repo.get_total_count.return_value = 0
+        service._repo = mock_repo
+
+        await service.list_interactions(rating="top")
+
+        assert mock_repo.get_list.call_args.kwargs["rating"] == "top"
+        assert mock_repo.get_total_count.call_args.kwargs["rating"] == "top"
 
     @pytest.mark.asyncio
     async def test_service_forwards_dialog_length_range(self) -> None:
@@ -4002,6 +4070,7 @@ EXPECTED_FILTER_KEYS = {
     "language",
     "aiph_scenario_path",
     "hangup_reason",
+    "rating",
     "channel_id",
     "start_date",
     "dialog_length",
@@ -4138,6 +4207,27 @@ async def test_filter_options_includes_duration_with_duration_filter(
     assert kw["project_id"] == project_id
     data = response.json()
     assert data["duration"] == {"from": 30, "to": 600}
+
+
+@pytest.mark.asyncio
+async def test_filter_options_forwards_rating_param(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """GET /interactions/filter-options with rating forwards it to scope filter-options."""
+    project_id = uuid4()
+    filter_opts: dict[str, Any] = {k: [] for k in EXPECTED_FILTER_KEYS}
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_filter_options.return_value = filter_opts
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/filter-options?project_id={project_id}&rating=good")
+
+    assert response.status_code == 200
+    kw = mock_service.get_filter_options.call_args.kwargs
+    assert kw["rating"] == "good"
+    assert kw["project_id"] == project_id
 
 
 @pytest.mark.asyncio
@@ -4278,6 +4368,15 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         result = await repo.get_filter_options()
         assert set(result.keys()) == EXPECTED_FILTER_KEYS
 
+    @pytest.mark.asyncio
+    async def test_get_filter_options_with_rating_scopes_without_error(self) -> None:
+        """get_filter_options(rating=...) runs and returns all keys (correlation-safe)."""
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute.side_effect = self._multi_execute_side_effect()
+        repo = self._make_repo(mock_session)
+        result = await repo.get_filter_options(project_id=uuid4(), rating="x")
+        assert set(result.keys()) == EXPECTED_FILTER_KEYS
+
     @staticmethod
     def _multi_execute_side_effect(
         distinct_values: dict[str, list[tuple[Any, ...]]] | None = None,
@@ -4287,8 +4386,8 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
         """Build a side_effect callable matching the task order.
 
         Task order (sequential, no session_factory):
-        0-2: skip-scan distinct (status, aiph_scenario_path, hangup_reason)
-        3: result_call distinct (plain DISTINCT, not skip-scan)
+        0-3: skip-scan distinct (status, aiph_scenario_path, hangup_reason, rating)
+        4: result_call distinct (plain DISTINCT, not skip-scan)
         4: start_date range (min/max)
         5-6: interaction ranges (dialog_length, duration)
         7-10: QC score ranges (tts_score, asr_score, script_score, ai_score)
@@ -4309,6 +4408,7 @@ class TestInteractionRepositoryGetFilterOptionsHardcoded:
             ("status", "distinct"),
             ("aiph_scenario_path", "distinct"),
             ("hangup_reason", "distinct"),
+            ("rating", "distinct"),
             ("result_call", "distinct"),
             ("start_date", "range"),
             ("dialog_length", "range"),
@@ -4373,8 +4473,8 @@ class TestResultCallUsesDistinctNotSkipScan:
         repo = InteractionRepository(mock_session)
         await repo.get_filter_options(project_id=uuid4())
 
-        # result_call is task index 3 (after status=0, aiph_scenario_path=1, hangup_reason=2)
-        result_call_stmt = captured_statements[3]
+        # result_call is task index 4 (after skip-scan: status, aiph_scenario_path, hangup_reason, rating)
+        result_call_stmt = captured_statements[4]
         compiled = result_call_stmt.compile(
             dialect=postgresql.dialect(),  # type: ignore[no-untyped-call]
             compile_kwargs={"literal_binds": True},
@@ -4406,7 +4506,7 @@ class TestResultCallUsesDistinctNotSkipScan:
         repo = InteractionRepository(mock_session)
         await repo.get_filter_options(project_id=uuid4())
 
-        for idx, name in [(0, "status"), (1, "aiph_scenario_path"), (2, "hangup_reason")]:
+        for idx, name in [(0, "status"), (1, "aiph_scenario_path"), (2, "hangup_reason"), (3, "rating")]:
             stmt = captured_statements[idx]
             compiled = stmt.compile(
                 dialect=postgresql.dialect(),  # type: ignore[no-untyped-call]

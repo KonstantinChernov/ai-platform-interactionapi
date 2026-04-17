@@ -43,6 +43,7 @@ def _build_filter_kwargs(
     message_content_search: str | None,
     aiph_scenario_path: str | None,
     hangup_reason: str | None,
+    rating: str | None,
     tts_score: list[int] | None,
     asr_score: list[int] | None,
     script_score: list[int] | None,
@@ -78,6 +79,7 @@ def _build_filter_kwargs(
         "message_content_search": message_content_search,
         "aiph_scenario_path": aiph_scenario_path,
         "hangup_reason": hangup_reason,
+        "rating": rating,
         "tts_score": tts_score,
         "asr_score": asr_score,
         "script_score": script_score,
@@ -159,6 +161,11 @@ async def list_interactions(
     hangup_reason: str | None = Query(
         default=None, max_length=100, description="Filter by hang up reason (User/Robot)"
     ),
+    rating: str | None = Query(
+        default=None,
+        max_length=10,
+        description="Filter by interaction.rating (interaction-level freetext, exact match; not message LIKE/DISLIKE)",
+    ),
     tts_score: list[int] | None = Query(
         default=None, description="Filter by TTS score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     ),
@@ -210,6 +217,7 @@ async def list_interactions(
         message_content_search=message_content_search,
         aiph_scenario_path=aiph_scenario_path,
         hangup_reason=hangup_reason,
+        rating=rating,
         tts_score=tts_score,
         asr_score=asr_score,
         script_score=script_score,
@@ -260,6 +268,11 @@ async def get_filter_options(
     message_content_search: str | None = Query(default=None, description="Search by message content"),
     aiph_scenario_path: str | None = Query(default=None, max_length=500, description="Filter by scenario path"),
     hangup_reason: str | None = Query(default=None, max_length=100, description="Filter by hangup reason"),
+    rating: str | None = Query(
+        default=None,
+        max_length=10,
+        description="Filter by interaction.rating (interaction-level freetext, exact match; not message LIKE/DISLIKE)",
+    ),
     tts_score: list[int] | None = Query(default=None, description="Filter by TTS score"),
     asr_score: list[int] | None = Query(default=None, description="Filter by ASR score"),
     script_score: list[int] | None = Query(default=None, description="Filter by Script score"),
@@ -297,6 +310,7 @@ async def get_filter_options(
         message_content_search=message_content_search,
         aiph_scenario_path=aiph_scenario_path,
         hangup_reason=hangup_reason,
+        rating=rating,
         tts_score=tts_score,
         asr_score=asr_score,
         script_score=script_score,

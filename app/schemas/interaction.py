@@ -31,6 +31,11 @@ class InteractionFilterParams(BaseModel):
         default=None, max_length=500, description="Filter by scenario path (exact match)"
     )
     hangup_reason: str | None = Field(default=None, max_length=100, description="Filter by hang up reason (User/Robot)")
+    rating: str | None = Field(
+        default=None,
+        max_length=10,
+        description="Filter by interaction.rating (interaction-level freetext, exact match; not message LIKE/DISLIKE)",
+    )
     dialog_length_min: int | None = Field(
         default=None, ge=0, description="Filter by minimum dialog_length (phrase count)"
     )

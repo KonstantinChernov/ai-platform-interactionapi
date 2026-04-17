@@ -45,6 +45,7 @@ def apply_interaction_filters(
     message_content_search: str | None = None,
     aiph_scenario_path: str | None = None,
     hangup_reason: str | None = None,
+    rating: str | None = None,
     tts_score: list[int] | None = None,
     asr_score: list[int] | None = None,
     script_score: list[int] | None = None,
@@ -119,6 +120,8 @@ def apply_interaction_filters(
         query = query.where(Interaction.aiph_scenario_path == aiph_scenario_path)
     if hangup_reason is not None:
         query = query.where(Interaction.hangup_reason == hangup_reason)
+    if rating is not None:
+        query = query.where(Interaction.rating == rating)
     if type is not None:
         query = query.where(Interaction.type == type)
 
