@@ -517,12 +517,13 @@ class TestExportService:
         service._repo = mock_repo
 
         pid = uuid4()
-        await service.export_dialogs_xlsx(project_id=pid, status="completed", language=LanguageType.RU)
+        await service.export_dialogs_xlsx(project_id=pid, status="completed", language=LanguageType.RU, rating="x")
 
         call_kwargs = mock_repo.get_for_export.call_args.kwargs
         assert call_kwargs["project_id"] == pid
         assert call_kwargs["status"] == "completed"
         assert call_kwargs["language"] == LanguageType.RU
+        assert call_kwargs["rating"] == "x"
 
     @pytest.mark.asyncio
     async def test_export_messages_sorted_by_time(self) -> None:

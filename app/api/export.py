@@ -88,6 +88,11 @@ async def export_dialogs(
     hangup_reason: str | None = Query(
         default=None, max_length=100, description="Filter by hang up reason (User/Robot)"
     ),
+    rating: str | None = Query(
+        default=None,
+        max_length=10,
+        description="Filter by interaction.rating (interaction-level freetext, exact match; not message LIKE/DISLIKE)",
+    ),
     tts_score: list[int] | None = Query(
         default=None, description="Filter by TTS score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     ),
@@ -136,6 +141,7 @@ async def export_dialogs(
         message_content_search=message_content_search,
         aiph_scenario_path=aiph_scenario_path,
         hangup_reason=hangup_reason,
+        rating=rating,
         tts_score=tts_score,
         asr_score=asr_score,
         script_score=script_score,

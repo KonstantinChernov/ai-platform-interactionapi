@@ -61,6 +61,11 @@ class ExportDialogsFilterParams(BaseModel):
         default=None, max_length=500, description="Filter by scenario path (exact match)"
     )
     hangup_reason: str | None = Field(default=None, max_length=100, description="Filter by hang up reason (User/Robot)")
+    rating: str | None = Field(
+        default=None,
+        max_length=10,
+        description="Filter by interaction.rating (interaction-level freetext, exact match; not message LIKE/DISLIKE)",
+    )
     tts_score: list[int] | None = Field(
         default=None, description="Filter by TTS score (multi-select: 1=Bad, 2=Okay, 3=Good)"
     )

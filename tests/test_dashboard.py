@@ -787,6 +787,7 @@ class TestCampaignStatisticsEndpoint:
             ("is_transfered_to_operator", "true", "is_transfered_to_operator", True),
             ("aiph_scenario_path", "/test/path", "aiph_scenario_path", "/test/path"),
             ("hangup_reason", "User", "hangup_reason", "User"),
+            ("rating", "good", "rating", "good"),
             ("is_empty", "true", "is_empty", True),
         ],
     )
@@ -1027,6 +1028,7 @@ class TestFunnelStatisticsEndpoint:
             ("type", "CHAT", "type", "CHAT"),
             ("duration_min", "30", "duration_min", 30),
             ("duration_max", "120", "duration_max", 120),
+            ("rating", "good", "rating", "good"),
         ],
     )
     async def test_new_filter_params_forwarded(
@@ -1222,6 +1224,7 @@ class TestResultStatisticsEndpoint:
             ("is_transfered_to_operator", "true", "is_transfered_to_operator", True),
             ("duration_min", "30", "duration_min", 30),
             ("duration_max", "120", "duration_max", 120),
+            ("rating", "good", "rating", "good"),
         ],
     )
     async def test_new_filter_params_forwarded(
