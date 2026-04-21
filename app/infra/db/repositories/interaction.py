@@ -1,6 +1,8 @@
 """Interaction repository for database operations."""
 
 import asyncio
+from collections import defaultdict
+from collections.abc import AsyncIterator
 from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, cast
@@ -607,6 +609,50 @@ class InteractionRepository:
 
         return result
 
+    _EXPORT_STREAM_CHUNK = 300
+
+    async def _hydrate_export_relations(self, interactions: list[Any]) -> None:
+        """Batch-load messages and quality_controls onto interaction rows (export order)."""
+        if not interactions:
+            return
+        msg_model = self._get_message_model()
+        qc_model = self._get_quality_control_model()
+        ids = [row.id for row in interactions]
+
+        msg_rows = (
+            (
+                await self._session.execute(
+                    select(msg_model)
+                    .where(msg_model.interaction_id.in_(ids))
+                    .order_by(msg_model.interaction_id, msg_model.message_time, msg_model.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_interaction_messages: dict[UUID, list[Any]] = defaultdict(list)
+        for msg in msg_rows:
+            by_interaction_messages[msg.interaction_id].append(msg)
+
+        qc_rows = (
+            (
+                await self._session.execute(
+                    select(qc_model)
+                    .where(qc_model.interaction_id.in_(ids))
+                    .order_by(qc_model.interaction_id, qc_model.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_interaction_qc: dict[UUID, list[Any]] = defaultdict(list)
+        for qc in qc_rows:
+            by_interaction_qc[qc.interaction_id].append(qc)
+
+        for inter in interactions:
+            inter.messages = by_interaction_messages.get(inter.id, [])
+            inter.quality_controls = by_interaction_qc.get(inter.id, [])
+
     async def get_for_export(
         self,
         dialog_type: DialogType | None = None,
@@ -643,18 +689,15 @@ class InteractionRepository:
         reviewer_id: UUID | None = None,
         type: EntityType | None = None,
         is_empty: bool = False,
-    ) -> "list[Interaction]":
-        """Get interactions with eagerly loaded messages and quality_controls for export (no pagination)."""
+    ) -> AsyncIterator["Interaction"]:
+        """Stream interactions for export with batched messages and quality_controls (no pagination)."""
         model = self._get_model()
         project_model = self._get_project_model()
         query: Any = (
             select(model)
             .join(project_model, model.project_id == project_model.id)
-            .options(
-                selectinload(model.messages),
-                selectinload(model.quality_controls),
-            )
             .order_by(model.created_at.desc())
+            .execution_options(yield_per=self._EXPORT_STREAM_CHUNK)
         )
         query = self._apply_common_filters(
             query,
@@ -695,5 +738,21 @@ class InteractionRepository:
             type=type,
             is_empty=is_empty,
         )
-        result: Any = await self._session.execute(query)
-        return list(result.unique().scalars().all())
+        buffer: list[Any] = []
+        stream_result = await self._session.stream(query)
+        try:
+            async for interaction in stream_result.unique().scalars():
+                buffer.append(interaction)
+                if len(buffer) >= self._EXPORT_STREAM_CHUNK:
+                    await self._hydrate_export_relations(buffer)
+                    for inter in buffer:
+                        yield inter
+                    self._session.expunge_all()
+                    buffer.clear()
+            if buffer:
+                await self._hydrate_export_relations(buffer)
+                for inter in buffer:
+                    yield inter
+                self._session.expunge_all()
+        finally:
+            await stream_result.close()

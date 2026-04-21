@@ -30,6 +30,28 @@ from app.schemas.interaction import (
 )
 
 
+def _make_get_for_export_mock_stream_session() -> AsyncMock:
+    mock_session = AsyncMock(spec=AsyncSession)
+    stream_result = MagicMock()
+    stream_result.close = AsyncMock()
+
+    class _EmptyScalars:
+        def __aiter__(self) -> "_EmptyScalars":
+            return self
+
+        async def __anext__(self) -> Any:
+            raise StopAsyncIteration
+
+    stream_result.unique.return_value.scalars.return_value = _EmptyScalars()
+    mock_session.stream = AsyncMock(return_value=stream_result)
+    return mock_session
+
+
+def _extract_sql_from_get_for_export_stream(mock_session: AsyncMock) -> str:
+    query = mock_session.stream.call_args[0][0]
+    return str(query.compile(compile_kwargs={"literal_binds": True}))
+
+
 @pytest.fixture
 def mock_db_session() -> MagicMock:
     """Create a mock database session."""
@@ -5699,48 +5721,33 @@ class TestInteractionRepositoryCombinedNewFilters:
 
     @pytest.mark.asyncio
     async def test_get_for_export_with_channel_name(self) -> None:
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_unique = MagicMock()
-        mock_unique.scalars.return_value.all.return_value = []
-        mock_result.unique.return_value = mock_unique
-        mock_session.execute.return_value = mock_result
-
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
-        await repo.get_for_export(channel_name=["support"])
+        async for _ in repo.get_for_export(channel_name=["support"]):
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         assert "channel" in sql.lower()
         assert "EXISTS" in sql.upper()
 
     @pytest.mark.asyncio
     async def test_get_for_export_with_tools_used(self) -> None:
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_unique = MagicMock()
-        mock_unique.scalars.return_value.all.return_value = []
-        mock_result.unique.return_value = mock_unique
-        mock_session.execute.return_value = mock_result
-
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
-        await repo.get_for_export(tools_used=["rag_tool"])
+        async for _ in repo.get_for_export(tools_used=["rag_tool"]):
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         assert "&&" in sql or "OVERLAP" in sql.upper()
 
     @pytest.mark.asyncio
     async def test_get_for_export_with_feedback(self) -> None:
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_unique = MagicMock()
-        mock_unique.scalars.return_value.all.return_value = []
-        mock_result.unique.return_value = mock_unique
-        mock_session.execute.return_value = mock_result
-
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
-        await repo.get_for_export(feedback=["positive"])
+        async for _ in repo.get_for_export(feedback=["positive"]):
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         assert "EXISTS" in sql.upper()
         assert "OR" in sql.upper()
 
@@ -5862,17 +5869,12 @@ class TestInteractionRepositoryPhoneNumberIlike:
     @pytest.mark.asyncio
     async def test_get_for_export_phone_number_uses_ilike(self) -> None:
         """get_for_export with phone_number uses ILIKE."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_unique = MagicMock()
-        mock_unique.scalars.return_value.all.return_value = []
-        mock_result.unique.return_value = mock_unique
-        mock_session.execute.return_value = mock_result
-
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
-        await repo.get_for_export(phone_number="456")
+        async for _ in repo.get_for_export(phone_number="456"):
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         sql_lower = sql.lower()
         assert "like" in sql_lower
         assert "lower" in sql_lower
@@ -6055,17 +6057,12 @@ class TestInteractionRepositoryTypeFilter:
     @pytest.mark.asyncio
     async def test_get_for_export_with_type(self) -> None:
         """get_for_export with type filters by type."""
-        mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_unique = MagicMock()
-        mock_unique.scalars.return_value.all.return_value = []
-        mock_result.unique.return_value = mock_unique
-        mock_session.execute.return_value = mock_result
-
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
-        await repo.get_for_export(type=EntityType.CHAT)
+        async for _ in repo.get_for_export(type=EntityType.CHAT):
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         assert "'CHAT'" in sql
 
     @pytest.mark.asyncio
@@ -6655,24 +6652,26 @@ class TestOrderByCreatedAt:
     @pytest.mark.asyncio
     async def test_get_for_export_orders_by_created_at_desc(self) -> None:
         """get_for_export orders by created_at DESC."""
-        mock_session = self._setup_mock_session()
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
 
-        await repo.get_for_export()
+        async for _ in repo.get_for_export():
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         assert "created_at" in sql.lower()
         assert "ORDER BY" in sql.upper()
 
     @pytest.mark.asyncio
     async def test_get_for_export_does_not_order_by_start_time(self) -> None:
         """get_for_export no longer orders by start_time."""
-        mock_session = self._setup_mock_session()
+        mock_session = _make_get_for_export_mock_stream_session()
         repo = self._make_repo(mock_session)
 
-        await repo.get_for_export()
+        async for _ in repo.get_for_export():
+            pass
 
-        sql = self._extract_sql(mock_session)
+        sql = _extract_sql_from_get_for_export_stream(mock_session)
         order_idx = sql.upper().find("ORDER BY")
         assert order_idx != -1
         order_clause = sql[order_idx:]
