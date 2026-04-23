@@ -66,6 +66,7 @@ class Interaction(Base):
     # Contact info
     phone_number: Mapped[str | None] = mapped_column(String(50))
     payload_name: Mapped[str | None] = mapped_column(String(255))
+    delivery_id: Mapped[str | None] = mapped_column(String(255))
 
     # Tools
     tools_used: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, server_default=text("ARRAY[]::TEXT[]"))
@@ -144,6 +145,7 @@ class Interaction(Base):
         Index("ix_interaction_duration", "duration"),
         Index("ix_interaction_hangup_reason", "hangup_reason"),
         Index("ix_interaction_rating_not_null", "rating", postgresql_where=text("rating IS NOT NULL")),
+        Index("ix_interaction_delivery_id", "delivery_id"),
         Index("ix_interaction_phone_number", "phone_number"),
         Index("ix_interaction_project_phone", "project_id", "phone_number"),
         Index("ix_interaction_aiph_scenario_path", "aiph_scenario_path"),

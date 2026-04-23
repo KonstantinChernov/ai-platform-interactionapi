@@ -129,6 +129,7 @@ class InteractionShortResponse(BaseModel):
     duration: int | None = Field(default=None, description="Duration in seconds")
     dialog_length: int = Field(default=0, description="Number of messages in the dialog")
     phone_number: str | None = Field(default=None, description="Phone number")
+    delivery_id: str | None = Field(default=None, description="Delivery ID")
     aiph_scenario_path: str | None = Field(default=None, description="Scenario name (AIPH scenario path)")
     hangup_reason: str | None = Field(default=None, description="Hang up reason (User/Robot)")
     result_call: str | None = Field(default=None, description="Call result")
@@ -358,6 +359,7 @@ class InteractionBaseDetailResponse(BaseModel):
 
     phone_number: str | None = Field(default=None, description="Phone number")
     payload_name: str | None = Field(default=None, description="Payload name")
+    delivery_id: str | None = Field(default=None, description="Delivery ID")
 
     is_interrupted: bool = Field(..., description="Interrupted flag")
     is_fallback: bool = Field(..., description="Fallback flag")
