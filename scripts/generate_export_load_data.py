@@ -2,20 +2,27 @@
 
 Each XLSX row corresponds to one message. Default: 1_000_000 messages under a new project/channel.
 
-Usage:
-  DATABASE_URL=postgresql+asyncpg://... python scripts/generate_export_load_data.py
+Usage (from repository root so package ``app`` resolves):
 
-  python scripts/generate_export_load_data.py --total-messages 10000 --messages-per-interaction 50
+  poetry run python scripts/generate_export_load_data.py
+
+  DATABASE_URL=postgresql+asyncpg://... poetry run python scripts/generate_export_load_data.py --total-messages 10000
 
 At the end the script prints project_id — use ?project_id=<uuid> when calling export.
 """
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 import argparse
 import asyncio
 import logging
-import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
