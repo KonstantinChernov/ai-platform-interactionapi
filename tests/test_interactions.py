@@ -4712,7 +4712,6 @@ class TestInteractionServiceChannelName:
         mock.duration = 300
         mock.dialog_length = 5
         mock.phone_number = "+1234567890"
-        mock.delivery_id = None
         mock.aiph_scenario_path = "/scenario/path"
         mock.hangup_reason = "User"
         mock.result_call = "success"
@@ -4964,13 +4963,12 @@ async def test_get_interaction_response_tools_used_with_values(
 
 
 @pytest.mark.asyncio
-async def test_list_interactions_response_includes_delivery_id(
+async def test_list_interactions_response_does_not_include_delivery_id(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
     mock_interaction_list_response: InteractionListResponse,
 ) -> None:
-    """Test that list interactions response includes delivery_id in items."""
-    mock_interaction_list_response.items[0].delivery_id = "delivery-123"
+    """List response must not expose DB-only delivery_id."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
         mock_service.list_interactions.return_value = mock_interaction_list_response
@@ -4980,18 +4978,16 @@ async def test_list_interactions_response_includes_delivery_id(
         data = response.json()
 
         assert response.status_code == 200
-        assert "delivery_id" in data["items"][0]
-        assert data["items"][0]["delivery_id"] == "delivery-123"
+        assert "delivery_id" not in data["items"][0]
 
 
 @pytest.mark.asyncio
-async def test_get_interaction_response_includes_delivery_id(
+async def test_get_interaction_response_does_not_include_delivery_id(
     test_client: AsyncClient,
     mock_db_session: MagicMock,
     mock_rasa_interaction_detail_response: InteractionDetailResponse,
 ) -> None:
-    """Test that get interaction response includes delivery_id field."""
-    mock_rasa_interaction_detail_response.delivery_id = "delivery-456"
+    """Detail response must not expose DB-only delivery_id."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
         mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
@@ -5001,8 +4997,7 @@ async def test_get_interaction_response_includes_delivery_id(
         data = response.json()
 
         assert response.status_code == 200
-        assert "delivery_id" in data
-        assert data["delivery_id"] == "delivery-456"
+        assert "delivery_id" not in data
 
 
 class TestToolsUsedSchemaValidation:
@@ -5048,39 +5043,6 @@ class TestToolsUsedSchemaValidation:
 
         with pytest.raises(ValidationError):
             self._build_short(tools_used=[{"key": "value"}])
-
-
-class TestDeliveryIdSchemaValidation:
-    """Tests for delivery_id field validation in interaction schemas."""
-
-    def _build_short(self, **overrides: Any) -> InteractionShortResponse:
-        defaults: dict[str, Any] = {
-            "id": uuid4(),
-            "type": EntityType.VOICE,
-            "source": SourceType.ROBOT,
-            "project_id": uuid4(),
-            "created_at": datetime(2024, 1, 1, 10, 0, 0),
-            "duration_info": DurationInfo(phrase_count=0, duration_seconds=None),
-        }
-        defaults.update(overrides)
-        return InteractionShortResponse(**defaults)
-
-    def test_delivery_id_defaults_to_none(self) -> None:
-        """delivery_id defaults to None when not provided."""
-        item = self._build_short()
-        assert item.delivery_id is None
-
-    def test_delivery_id_accepts_string(self) -> None:
-        """delivery_id accepts string values."""
-        item = self._build_short(delivery_id="delivery-789")
-        assert item.delivery_id == "delivery-789"
-
-    def test_delivery_id_wrong_type_rejected(self) -> None:
-        """Non-string delivery_id is rejected by Pydantic."""
-        from pydantic import ValidationError
-
-        with pytest.raises(ValidationError):
-            self._build_short(delivery_id={"bad": "type"})
 
 
 # ==================== likes_count / dislikes_count / question Field Tests ====================
