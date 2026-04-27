@@ -4984,6 +4984,44 @@ async def test_get_interaction_response_tools_used_with_values(
         assert data["tools_used"] == ["calculator", "search"]
 
 
+@pytest.mark.asyncio
+async def test_list_interactions_response_does_not_include_delivery_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_interaction_list_response: InteractionListResponse,
+) -> None:
+    """List response must not expose DB-only delivery_id."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.list_interactions.return_value = mock_interaction_list_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "delivery_id" not in data["items"][0]
+
+
+@pytest.mark.asyncio
+async def test_get_interaction_response_does_not_include_delivery_id(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+    mock_rasa_interaction_detail_response: InteractionDetailResponse,
+) -> None:
+    """Detail response must not expose DB-only delivery_id."""
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.get_interaction.return_value = mock_rasa_interaction_detail_response
+        mp.setattr("app.api.interactions.InteractionService", lambda db: mock_service)
+
+        response = await test_client.get(f"/interactions/{mock_rasa_interaction_detail_response.id}")
+        data = response.json()
+
+        assert response.status_code == 200
+        assert "delivery_id" not in data
+
+
 class TestToolsUsedSchemaValidation:
     """Tests for tools_used field validation in interaction schemas."""
 
