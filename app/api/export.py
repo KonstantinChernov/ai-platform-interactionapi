@@ -1,11 +1,14 @@
 """Export API endpoints for dialog data."""
 
-import io
+import asyncio
+import tempfile
+from collections.abc import AsyncGenerator
 from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Query
 from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
 from app.api.deps import DbSession
 from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType
@@ -13,6 +16,11 @@ from app.schemas.common import ErrorResponse
 from app.services.export import ExportService
 
 router = APIRouter(prefix="/interactions/export", tags=["Export"])
+
+
+def _close_spooled_xlsx(f: tempfile.SpooledTemporaryFile[bytes]) -> None:
+    if not f.closed:
+        f.close()
 
 
 @router.get(
@@ -114,7 +122,7 @@ async def export_dialogs(
 ) -> StreamingResponse:
     """Export dialog data to XLSX."""
     service = ExportService(db)
-    xlsx_bytes = await service.export_dialogs_xlsx(
+    xlsx_file = await service.export_dialogs_xlsx(
         dialog_type=dialog_type,
         project_id=project_id,
         channel_id=channel_id,
@@ -151,8 +159,19 @@ async def export_dialogs(
         is_empty=is_empty,
     )
 
+    async def xlsx_chunks() -> AsyncGenerator[bytes, None]:
+        try:
+            while True:
+                chunk = await asyncio.to_thread(xlsx_file.read, 65536)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            _close_spooled_xlsx(xlsx_file)
+
     return StreamingResponse(
-        io.BytesIO(xlsx_bytes),
+        xlsx_chunks(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=dialogs_export.xlsx"},
+        background=BackgroundTask(_close_spooled_xlsx, xlsx_file),
     )

@@ -1,8 +1,8 @@
 """Export service layer for dialog data XLSX generation."""
 
-import io
 import json
 import logging
+import tempfile
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -221,9 +221,16 @@ class ExportService:
         reviewer_id: UUID | None = None,
         type: EntityType | None = None,
         is_empty: bool = False,
-    ) -> bytes:
-        """Fetch interactions with messages/QC and generate XLSX bytes."""
-        interactions = await self._repo.get_for_export(
+    ) -> tempfile.SpooledTemporaryFile[bytes]:
+        """Fetch interactions with messages/QC and write XLSX to a spooled temp file.
+
+        Caller must close the returned file after the response is sent.
+        """
+        wb = Workbook(write_only=True)
+        ws = wb.create_sheet("Sheet", 0)
+        ws.append(XLSX_COLUMNS)
+
+        async for interaction in self._repo.get_for_export(
             dialog_type=dialog_type,
             project_id=project_id,
             channel_id=channel_id,
@@ -258,15 +265,7 @@ class ExportService:
             reviewer_id=reviewer_id,
             type=type,
             is_empty=is_empty,
-        )
-
-        wb = Workbook()
-        ws = wb.active
-        if ws is None:
-            ws = wb.create_sheet()
-        ws.append(XLSX_COLUMNS)
-
-        for interaction in interactions:
+        ):
             ai_reasoning: str | None = None
             if interaction.quality_controls:
                 ai_reasoning = interaction.quality_controls[0].ai_reasoning
@@ -283,7 +282,7 @@ class ExportService:
                 )
                 ws.append(row)
 
-        buf = io.BytesIO()
-        wb.save(buf)
-        buf.seek(0)
-        return buf.getvalue()
+        tmp = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024, mode="w+b")
+        wb.save(tmp)
+        tmp.seek(0)
+        return tmp

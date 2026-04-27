@@ -2,10 +2,12 @@
 
 import io
 import json
+import tempfile
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,6 +28,27 @@ from app.services.export import (
     _resolve_sender_id,
     build_export_row,
 )
+
+
+def _make_export_get_for_export_mock(*items: Any) -> Any:
+    async def _impl(**kwargs: Any) -> AsyncGenerator[Any, None]:
+        for item in items:
+            yield item
+
+    return _impl
+
+
+def _minimal_xlsx_spooled() -> tempfile.SpooledTemporaryFile[bytes]:
+    from openpyxl import Workbook
+
+    tmp = tempfile.SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Sheet", 0)
+    ws.append(XLSX_COLUMNS)
+    wb.save(tmp)
+    tmp.seek(0)
+    return tmp
+
 
 # ==================== Fixtures ====================
 
@@ -421,12 +444,12 @@ class TestExportService:
 
         msg = _make_message(role=SpeakerRole.USER, content="Hello")
         interaction = _make_interaction(messages=[msg])
-        mock_repo = AsyncMock()
-        mock_repo.get_for_export.return_value = [interaction]
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock(interaction))
         service._repo = mock_repo
 
         result = await service.export_dialogs_xlsx()
-        wb = load_workbook(io.BytesIO(result))
+        wb = load_workbook(result)
         ws = wb.active
         assert ws is not None
         rows = list(ws.iter_rows(values_only=True))
@@ -440,12 +463,12 @@ class TestExportService:
         mock_session = AsyncMock(spec=AsyncSession)
         service = ExportService(mock_session)
 
-        mock_repo = AsyncMock()
-        mock_repo.get_for_export.return_value = []
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock())
         service._repo = mock_repo
 
         result = await service.export_dialogs_xlsx()
-        wb = load_workbook(io.BytesIO(result))
+        wb = load_workbook(result)
         ws = wb.active
         assert ws is not None
         rows = list(ws.iter_rows(values_only=True))
@@ -470,12 +493,12 @@ class TestExportService:
         )
         interaction = _make_interaction(messages=[msg2, msg1])
 
-        mock_repo = AsyncMock()
-        mock_repo.get_for_export.return_value = [interaction]
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock(interaction))
         service._repo = mock_repo
 
         result = await service.export_dialogs_xlsx()
-        wb = load_workbook(io.BytesIO(result))
+        wb = load_workbook(result)
         ws = wb.active
         assert ws is not None
         rows = list(ws.iter_rows(values_only=True))
@@ -494,12 +517,12 @@ class TestExportService:
         qc = _make_qc(ai_reasoning="good dialog")
         interaction = _make_interaction(messages=[msg], quality_controls=[qc])
 
-        mock_repo = AsyncMock()
-        mock_repo.get_for_export.return_value = [interaction]
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock(interaction))
         service._repo = mock_repo
 
         result = await service.export_dialogs_xlsx()
-        wb = load_workbook(io.BytesIO(result))
+        wb = load_workbook(result)
         ws = wb.active
         assert ws is not None
         rows = list(ws.iter_rows(values_only=True))
@@ -512,8 +535,8 @@ class TestExportService:
         mock_session = AsyncMock(spec=AsyncSession)
         service = ExportService(mock_session)
 
-        mock_repo = AsyncMock()
-        mock_repo.get_for_export.return_value = []
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock())
         service._repo = mock_repo
 
         pid = uuid4()
@@ -540,18 +563,36 @@ class TestExportService:
         msg3 = _make_message(content="second", message_time=t3)
         interaction = _make_interaction(messages=[msg1, msg2, msg3])
 
-        mock_repo = AsyncMock()
-        mock_repo.get_for_export.return_value = [interaction]
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock(interaction))
         service._repo = mock_repo
 
         result = await service.export_dialogs_xlsx()
-        wb = load_workbook(io.BytesIO(result))
+        wb = load_workbook(result)
         ws = wb.active
         assert ws is not None
         rows = list(ws.iter_rows(values_only=True))
         assert rows[1][4] == "first"
         assert rows[2][4] == "second"
         assert rows[3][4] == "third"
+
+    @pytest.mark.asyncio
+    async def test_export_interaction_with_no_messages_yields_header_only(self) -> None:
+        from app.services.export import ExportService
+
+        mock_session = AsyncMock(spec=AsyncSession)
+        service = ExportService(mock_session)
+        interaction = _make_interaction(messages=[])
+        mock_repo = MagicMock()
+        mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock(interaction))
+        service._repo = mock_repo
+
+        result = await service.export_dialogs_xlsx()
+        wb = load_workbook(result)
+        ws = wb.active
+        assert ws is not None
+        rows = list(ws.iter_rows(values_only=True))
+        assert len(rows) == 1
 
 
 # ==================== API Endpoint Tests ====================
@@ -567,14 +608,13 @@ async def test_export_dialogs_returns_200_xlsx(
         mock_service = AsyncMock()
         from openpyxl import Workbook
 
-        wb = Workbook()
-        ws = wb.active
-        if ws is not None:
-            ws.append(XLSX_COLUMNS)
+        wb = Workbook(write_only=True)
+        ws = wb.create_sheet("Sheet", 0)
+        ws.append(XLSX_COLUMNS)
         buf = io.BytesIO()
         wb.save(buf)
         buf.seek(0)
-        mock_service.export_dialogs_xlsx.return_value = buf.getvalue()
+        mock_service.export_dialogs_xlsx = AsyncMock(return_value=buf)
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs")
@@ -582,6 +622,25 @@ async def test_export_dialogs_returns_200_xlsx(
         assert response.status_code == 200
         assert "spreadsheetml" in response.headers["content-type"]
         assert "dialogs_export.xlsx" in response.headers.get("content-disposition", "")
+
+
+@pytest.mark.asyncio
+async def test_export_dialogs_closes_spooled_file_after_body_read(
+    test_client: AsyncClient,
+    mock_db_session: MagicMock,
+) -> None:
+    """Streaming export closes the spooled XLSX file after the client reads the body."""
+    tmp = _minimal_xlsx_spooled()
+    with pytest.MonkeyPatch.context() as mp:
+        mock_service = AsyncMock()
+        mock_service.export_dialogs_xlsx = AsyncMock(return_value=tmp)
+        mp.setattr("app.api.export.ExportService", lambda db: mock_service)
+
+        response = await test_client.get("/interactions/export/dialogs")
+        assert response.status_code == 200
+        await response.aread()
+
+    assert tmp.closed
 
 
 @pytest.mark.asyncio
@@ -593,7 +652,7 @@ async def test_export_dialogs_with_filters(
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         await test_client.get(
@@ -615,7 +674,7 @@ async def test_export_dialogs_with_date_filters(
     """Test that export endpoint accepts timezone-aware date filters."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get(
@@ -636,7 +695,7 @@ async def test_export_dialogs_invalid_dialog_type_returns_400(
     """Test that export endpoint returns 400 for invalid dialog_type."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?dialog_type=INVALID")
@@ -652,7 +711,7 @@ async def test_export_dialogs_invalid_source_returns_400(
     """Test that export endpoint returns 400 for invalid source."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?source=INVALID")
@@ -668,7 +727,7 @@ async def test_export_dialogs_negative_dialog_length_returns_400(
     """Test that export endpoint returns 400 for negative dialog_length."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?dialog_length=-1")
@@ -684,7 +743,7 @@ async def test_export_dialogs_invalid_language_returns_400(
     """Test that export endpoint returns 400 for invalid language enum."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?language=INVALID")
@@ -702,7 +761,7 @@ async def test_export_dialogs_all_filters_forwarded(
     channel_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get(
@@ -753,7 +812,7 @@ async def test_export_dialogs_default_filters_none(
     """Test that all filters default to None when not provided."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs")
@@ -788,7 +847,7 @@ async def test_export_dialogs_duration_range_forwarded(
     """duration_min and duration_max are forwarded to export service."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?duration_min=30&duration_max=120")
@@ -822,16 +881,23 @@ class TestInteractionRepositoryGetForExport:
     @staticmethod
     def _setup_mock_session() -> AsyncMock:
         mock_session = AsyncMock(spec=AsyncSession)
-        mock_result = MagicMock()
-        mock_unique = MagicMock()
-        mock_unique.scalars.return_value.all.return_value = []
-        mock_result.unique.return_value = mock_unique
-        mock_session.execute.return_value = mock_result
+        stream_result = MagicMock()
+        stream_result.close = AsyncMock()
+
+        class _EmptyScalars:
+            def __aiter__(self) -> "_EmptyScalars":
+                return self
+
+            async def __anext__(self) -> Any:
+                raise StopAsyncIteration
+
+        stream_result.unique.return_value.scalars.return_value = _EmptyScalars()
+        mock_session.stream = AsyncMock(return_value=stream_result)
         return mock_session
 
     @staticmethod
     def _extract_sql(mock_session: AsyncMock) -> str:
-        query = mock_session.execute.call_args[0][0]
+        query = mock_session.stream.call_args[0][0]
         return str(query.compile(compile_kwargs={"literal_binds": True}))
 
     @pytest.mark.asyncio
@@ -840,7 +906,8 @@ class TestInteractionRepositoryGetForExport:
         mock_session = self._setup_mock_session()
         repo = self._make_repo(mock_session)
 
-        await repo.get_for_export()
+        async for _ in repo.get_for_export():
+            pass
 
         sql = self._extract_sql(mock_session)
         assert "LIMIT" not in sql.upper()
@@ -853,7 +920,8 @@ class TestInteractionRepositoryGetForExport:
         repo = self._make_repo(mock_session)
 
         pid = uuid4()
-        await repo.get_for_export(project_id=pid)
+        async for _ in repo.get_for_export(project_id=pid):
+            pass
 
         sql = self._extract_sql(mock_session)
         assert "project_id" in sql.lower()
@@ -864,7 +932,8 @@ class TestInteractionRepositoryGetForExport:
         mock_session = self._setup_mock_session()
         repo = self._make_repo(mock_session)
 
-        await repo.get_for_export(message_content_search="test")
+        async for _ in repo.get_for_export(message_content_search="test"):
+            pass
 
         sql = self._extract_sql(mock_session)
         assert "EXISTS" in sql.upper()
@@ -875,22 +944,47 @@ class TestInteractionRepositoryGetForExport:
         mock_session = self._setup_mock_session()
         repo = self._make_repo(mock_session)
 
-        await repo.get_for_export()
+        async for _ in repo.get_for_export():
+            pass
 
         sql = self._extract_sql(mock_session)
         assert "EXISTS" not in sql.upper()
 
     @pytest.mark.asyncio
-    async def test_get_for_export_orders_by_start_time_desc(self) -> None:
-        """get_for_export orders results by start_time DESC."""
+    async def test_get_for_export_orders_by_created_at_desc(self) -> None:
+        """get_for_export orders results by created_at DESC."""
         mock_session = self._setup_mock_session()
         repo = self._make_repo(mock_session)
 
-        await repo.get_for_export()
+        async for _ in repo.get_for_export():
+            pass
 
         sql = self._extract_sql(mock_session)
         assert "ORDER BY" in sql.upper()
-        assert "start_time" in sql.lower()
+        assert "created_at" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_hydrate_export_relations_uses_set_committed_value(self) -> None:
+        """Avoid relationship __set__ (asyncpg MissingGreenlet: sync lazy load on old value)."""
+        from app.infra.db.models.interaction import Interaction
+
+        iid = uuid4()
+        mock_msg = SimpleNamespace()
+        mock_msg.interaction_id = iid
+        r_msg = MagicMock()
+        r_msg.scalars.return_value.all.return_value = [mock_msg]
+        r_qc = MagicMock()
+        r_qc.scalars.return_value.all.return_value = []
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute = AsyncMock(side_effect=[r_msg, r_qc])
+        inter = Interaction()
+        inter.id = iid
+        repo = self._make_repo(mock_session)
+        with patch("app.infra.db.repositories.interaction.attributes.set_committed_value") as m_set:
+            await repo._hydrate_export_relations([inter])
+        assert m_set.call_count == 2
+        keys = {c.args[1] for c in m_set.call_args_list}
+        assert keys == {"messages", "quality_controls"}
 
 
 # ==================== ExportDialogsFilterParams Schema Tests ====================
@@ -1001,7 +1095,7 @@ async def test_export_dialogs_forwards_channel_name_filter(
     """Test that export endpoint forwards channel_name filter to service."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?channel_name=support&channel_name=sales")
@@ -1019,7 +1113,7 @@ async def test_export_dialogs_forwards_tools_used_filter(
     """Test that export endpoint forwards tools_used filter to service."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?tools_used=rag_tool&tools_used=search")
@@ -1037,7 +1131,7 @@ async def test_export_dialogs_forwards_feedback_filter(
     """Test that export endpoint forwards feedback filter to service."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?feedback=positive&feedback=negative")
@@ -1055,7 +1149,7 @@ async def test_export_dialogs_new_filters_default_to_none(
     """Test that new filters default to None when not provided."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs")
@@ -1078,7 +1172,7 @@ async def test_export_dialogs_forwards_feedback_other(
     """Export forwards feedback_other to match list semantics."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?feedback_other=true&feedback=normal.1")
@@ -1097,8 +1191,8 @@ async def test_export_service_forwards_new_filters_to_repo() -> None:
     mock_session = AsyncMock(spec=AsyncSession)
     service = ExportService(mock_session)
 
-    mock_repo = AsyncMock()
-    mock_repo.get_for_export.return_value = []
+    mock_repo = MagicMock()
+    mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock())
     service._repo = mock_repo
 
     await service.export_dialogs_xlsx(
@@ -1124,7 +1218,7 @@ async def test_export_dialogs_all_filters_including_new_ones(
     project_id = uuid4()
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get(
@@ -1158,7 +1252,7 @@ async def test_export_dialogs_with_type_voice(
 
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?type=VOICE")
@@ -1178,7 +1272,7 @@ async def test_export_dialogs_with_type_chat(
 
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?type=CHAT")
@@ -1196,7 +1290,7 @@ async def test_export_dialogs_type_defaults_to_none(
     """Test that type defaults to None when not provided on export."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs")
@@ -1214,7 +1308,7 @@ async def test_export_dialogs_invalid_type_returns_400(
     """Test that export endpoint returns 400 for invalid type enum."""
     with pytest.MonkeyPatch.context() as mp:
         mock_service = AsyncMock()
-        mock_service.export_dialogs_xlsx.return_value = b""
+        mock_service.export_dialogs_xlsx = AsyncMock(side_effect=lambda **_kw: _minimal_xlsx_spooled())
         mp.setattr("app.api.export.ExportService", lambda db: mock_service)
 
         response = await test_client.get("/interactions/export/dialogs?type=INVALID")
@@ -1231,8 +1325,8 @@ async def test_export_service_forwards_type_to_repo() -> None:
     mock_session = AsyncMock(spec=AsyncSession)
     service = ExportService(mock_session)
 
-    mock_repo = AsyncMock()
-    mock_repo.get_for_export.return_value = []
+    mock_repo = MagicMock()
+    mock_repo.get_for_export = MagicMock(side_effect=_make_export_get_for_export_mock())
     service._repo = mock_repo
 
     await service.export_dialogs_xlsx(type=EntityType.VOICE)
