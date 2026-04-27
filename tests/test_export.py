@@ -5,8 +5,9 @@ import json
 import tempfile
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
@@ -961,6 +962,29 @@ class TestInteractionRepositoryGetForExport:
         sql = self._extract_sql(mock_session)
         assert "ORDER BY" in sql.upper()
         assert "created_at" in sql.lower()
+
+    @pytest.mark.asyncio
+    async def test_hydrate_export_relations_uses_set_committed_value(self) -> None:
+        """Avoid relationship __set__ (asyncpg MissingGreenlet: sync lazy load on old value)."""
+        from app.infra.db.models.interaction import Interaction
+
+        iid = uuid4()
+        mock_msg = SimpleNamespace()
+        mock_msg.interaction_id = iid
+        r_msg = MagicMock()
+        r_msg.scalars.return_value.all.return_value = [mock_msg]
+        r_qc = MagicMock()
+        r_qc.scalars.return_value.all.return_value = []
+        mock_session = AsyncMock(spec=AsyncSession)
+        mock_session.execute = AsyncMock(side_effect=[r_msg, r_qc])
+        inter = Interaction()
+        inter.id = iid
+        repo = self._make_repo(mock_session)
+        with patch("app.infra.db.repositories.interaction.attributes.set_committed_value") as m_set:
+            await repo._hydrate_export_relations([inter])
+        assert m_set.call_count == 2
+        keys = {c.args[1] for c in m_set.call_args_list}
+        assert keys == {"messages", "quality_controls"}
 
 
 # ==================== ExportDialogsFilterParams Schema Tests ====================

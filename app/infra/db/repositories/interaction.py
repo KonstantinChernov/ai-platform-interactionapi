@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from sqlalchemy import func, literal, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import attributes, joinedload, selectinload
 
 from app.infra.db.models.enums import DialogType, EntityType, LanguageType, SourceType, SpeakerRole
 from app.infra.db.repositories.filters import apply_interaction_filters
@@ -650,8 +651,21 @@ class InteractionRepository:
             by_interaction_qc[qc.interaction_id].append(qc)
 
         for inter in interactions:
-            inter.messages = by_interaction_messages.get(inter.id, [])
-            inter.quality_controls = by_interaction_qc.get(inter.id, [])
+            # Avoid ORM __set__ on relationship (triggers sync lazy load -> MissingGreenlet in async)
+            attributes.set_committed_value(inter, "messages", by_interaction_messages.get(inter.id, []))
+            attributes.set_committed_value(inter, "quality_controls", by_interaction_qc.get(inter.id, []))
+
+    def _expunge_export_buffer(self, buffer: list[Any]) -> None:
+        """Detach chunk rows to limit memory. Do not use expunge_all() while stream() is open."""
+        for inter in buffer:
+            for msg in list(getattr(inter, "messages", None) or ()):
+                if sa_inspect(msg).persistent:
+                    self._session.expunge(msg)
+            for qc in list(getattr(inter, "quality_controls", None) or ()):
+                if sa_inspect(qc).persistent:
+                    self._session.expunge(qc)
+            if sa_inspect(inter).persistent:
+                self._session.expunge(inter)
 
     async def get_for_export(
         self,
@@ -747,12 +761,12 @@ class InteractionRepository:
                     await self._hydrate_export_relations(buffer)
                     for inter in buffer:
                         yield inter
-                    self._session.expunge_all()
+                    self._expunge_export_buffer(buffer)
                     buffer.clear()
             if buffer:
                 await self._hydrate_export_relations(buffer)
                 for inter in buffer:
                     yield inter
-                self._session.expunge_all()
+                self._expunge_export_buffer(buffer)
         finally:
             await stream_result.close()
