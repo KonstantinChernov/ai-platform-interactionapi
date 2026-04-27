@@ -18,8 +18,16 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column("interaction", sa.Column("delivery_id", sa.String(length=255), nullable=True))
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = {column["name"] for column in inspector.get_columns("interaction")}
+    if "delivery_id" not in columns:
+        op.add_column("interaction", sa.Column("delivery_id", sa.String(length=255), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("interaction", "delivery_id")
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = {column["name"] for column in inspector.get_columns("interaction")}
+    if "delivery_id" in columns:
+        op.drop_column("interaction", "delivery_id")
